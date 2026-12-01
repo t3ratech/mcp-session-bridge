@@ -45,6 +45,9 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const PROTOCOL_VERSION = "2024-11-05";
+// Newest MCP revision this server implements. `initialize` negotiates down to
+// whatever the client asked for so older clients keep working unchanged.
+const MAX_PROTOCOL_VERSION = "2025-06-18";
 const SERVER_NAME = "t3rnel-session";
 const require = createRequire(import.meta.url);
 const { version: SERVER_VERSION } = require("../package.json");
@@ -627,18 +630,24 @@ export function startMcpServer({
 
     const id = request.id ?? null;
     switch (request.method) {
-      case "initialize":
+      case "initialize": {
         initialized = true;
+        const requested = request.params?.protocolVersion;
+        const protocolVersion =
+          typeof requested === "string" && requested >= PROTOCOL_VERSION
+            ? (requested > MAX_PROTOCOL_VERSION ? MAX_PROTOCOL_VERSION : requested)
+            : PROTOCOL_VERSION;
         sendJsonRpc({
           jsonrpc: "2.0",
           id,
           result: {
-            protocolVersion: PROTOCOL_VERSION,
+            protocolVersion,
             capabilities: { tools: { listChanged: true } },
             serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
           },
         });
         return;
+      }
       case "ping":
         sendJsonRpc({ jsonrpc: "2.0", id, result: {} });
         return;
@@ -666,11 +675,30 @@ export function startMcpServer({
     }
   }
 
+  /**
+   * MCP 2025-06-18 structured output: when a tool's text payload is a JSON
+   * object, expose it as `structuredContent` so clients can parse results
+   * without re-parsing prose. Non-JSON or non-object payloads stay text-only.
+   */
+  function withStructuredContent(result) {
+    if (!result || typeof result !== "object" || result.structuredContent) return result;
+    const text = result.content?.find?.((c) => c?.type === "text")?.text;
+    if (typeof text !== "string") return result;
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return result;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return result;
+    return { ...result, structuredContent: parsed };
+  }
+
   async function handleToolCall(id, params) {
     activeToolCalls += 1;
     try {
       const result = await callTool(id, params);
-      sendJsonRpc({ jsonrpc: "2.0", id, result });
+      sendJsonRpc({ jsonrpc: "2.0", id, result: withStructuredContent(result) });
     } catch (error) {
       const code = error instanceof McpError ? error.code : -32000;
       sendError(id, error.message, code);
