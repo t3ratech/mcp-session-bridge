@@ -311,6 +311,47 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "session_webmcp_list",
+    annotations: {
+      title: "List page WebMCP tools",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "List the WebMCP tools the current page exposes to agents through document.modelContext.getTools() — the structured interface a WebMCP-enabled site offers instead of DOM scraping. Returns {supported, tools:[{name,description,inputSchema}]}; supported:false means this browser or page has no WebMCP, so fall back to session_snapshot plus click/fill actuation. Works in both extension and standalone mode.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tabId: { type: "integer", description: "Tab to inspect; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_webmcp_call",
+    annotations: {
+      title: "Call a page WebMCP tool",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    description:
+      "Invoke a WebMCP tool the page registered with document.modelContext.registerTool. Run session_webmcp_list first to discover names and input schemas, then pass arguments matching that schema. The page decides what the tool does — it can submit forms, spend money or delete data — so treat it with the same care as session_evaluate. Works in both extension and standalone mode.",
+    inputSchema: {
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string", description: "Name of the WebMCP tool as listed by session_webmcp_list" },
+        arguments: { type: "object", description: "Arguments object matching the tool's inputSchema; omit or pass {} when the tool takes none" },
+        tabId: { type: "integer", description: "Tab to act on; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "session_screenshot",
     annotations: {
       title: "Capture the viewport",

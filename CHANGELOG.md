@@ -5,6 +5,7 @@ All notable changes to the bridge. Newest first.
 ## Unreleased
 
 ### Added
+- **`session_webmcp_list` and `session_webmcp_call`**: WebMCP consumer tools. `session_webmcp_list` returns the tools a page registers through `document.modelContext.getTools()`; `session_webmcp_call` invokes one by name with an arguments object. Both run in the page's own context and work in extension and standalone mode — on a WebMCP-enabled site the agent drives the intended structured interface instead of DOM actuation. The matching `browser_webmcp_list`/`browser_webmcp_call` tools ship in T3rnel Browser 1.4.2's successor.
 - **Tool profiles.** `T3RNEL_SESSION_TOOLS=core,network` or `--tools core,network` lists only those groups of tools (`core`, `network`, `design`, `test`, `vault`, `page`; `core` is always included, `all` is the default). The full list is about 15,000 tokens of every session; `core` is 24 tools. A tool that is not listed can still be called by name, and an unknown profile, `all` mixed with others, or `--tools` with no value stops the bridge at startup.
 - **`session_read_url`**: a public page as Markdown without opening a tab. Asks for `text/markdown` first and converts HTML otherwise; `outline`, `filter` and `llmsTxt` narrow it. Refuses non-http(s), credentials in the URL and any non-public address (checked at connect time and on every redirect). Answered by the bridge in every mode, so 15 tools standalone, 99 with the extension.
 - **`format` on `session_snapshot`** (`compact` or `json`), passed to the extension.

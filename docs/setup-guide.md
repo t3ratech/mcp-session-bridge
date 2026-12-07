@@ -171,6 +171,8 @@ Add the same server block to the client's MCP settings (`~/.cursor/mcp.json`, `~
 - `session_read_page` — full page content of an authenticated page
 - `session_click` / `session_fill` / `session_type` / `session_press` — trusted input
 - `session_evaluate` — run JavaScript in the page context
+- `session_webmcp_list` — list the WebMCP tools a page exposes through `document.modelContext`
+- `session_webmcp_call` — invoke one of those page-registered tools by name
 - `session_screenshot` — visible-area screenshot, PNG or JPEG
 - `session_wait` — wait for load, URL, or selector
 

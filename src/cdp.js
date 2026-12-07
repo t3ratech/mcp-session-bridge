@@ -216,6 +216,54 @@ const READ_PAGE_JS = `(() => {
   return { url: location.href, title: document.title, text: text.slice(0, ${MAX_PAGE_TEXT}), truncated: text.length > ${MAX_PAGE_TEXT} };
 })()`;
 
+/**
+ * WebMCP discovery and invocation, evaluated in the page's own context.
+ *
+ * `document.modelContext` is the API surface; `navigator.modelContext` is probed
+ * as well because shipped builds have disagreed about which host carries it.
+ * Both snippets are async IIFEs — `evalIn` is called with `awaitPromise`.
+ */
+const WEBMCP_MODEL_CONTEXT = `const mc = (typeof document !== "undefined" && document.modelContext) || (typeof navigator !== "undefined" && navigator.modelContext) || null;`;
+
+const WEBMCP_LIST_JS = `(async () => {
+  ${WEBMCP_MODEL_CONTEXT}
+  if (!mc || typeof mc.getTools !== "function") {
+    return { supported: false, tools: [], detail: "document.modelContext.getTools is not exposed — this browser or page does not offer WebMCP" };
+  }
+  try {
+    const tools = await mc.getTools();
+    return {
+      supported: true,
+      tools: (tools ?? []).map((t) => ({
+        name: t && t.name,
+        description: t && typeof t.description === "string" ? t.description : "",
+        inputSchema: t && t.inputSchema ? t.inputSchema : null
+      }))
+    };
+  } catch (error) {
+    return { supported: true, tools: [], detail: error instanceof Error ? error.message : String(error) };
+  }
+})()`;
+
+const webmcpCallExpression = (name, toolArgs) => `(async () => {
+  ${WEBMCP_MODEL_CONTEXT}
+  if (!mc) return { error: "WebMCP is not exposed on this page (no document.modelContext)" };
+  const names = typeof mc.getTools === "function" ? await mc.getTools() : [];
+  const tool = (names ?? []).find((t) => t && t.name === ${JSON.stringify(name)});
+  if (!tool) {
+    return { error: "WebMCP tool not found: " + ${JSON.stringify(name)}, available: (names ?? []).map((t) => t && t.name).filter(Boolean) };
+  }
+  const exec = typeof tool.execute === "function" ? tool.execute.bind(tool)
+    : typeof tool.call === "function" ? tool.call.bind(tool) : null;
+  if (!exec) return { error: "WebMCP tool " + ${JSON.stringify(name)} + " exposes no execute/call method" };
+  try {
+    const value = await exec(${JSON.stringify(toolArgs)});
+    return { result: value === undefined ? null : value };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+})()`;
+
 export class StandaloneBrowser {
   /**
    * @param {object} [options]
@@ -540,6 +588,18 @@ export async function executeStandaloneTool(browser, name, args = {}) {
       // The tool looked like it worked and had never worked at all.
       const value = await browser.evalIn(browser.targetFor(args.tabId), args.code, true);
       return text(value === undefined ? "undefined" : typeof value === "string" ? value : JSON.stringify(value));
+    }
+    case "session_webmcp_list": {
+      const value = await browser.evalIn(browser.targetFor(args.tabId), WEBMCP_LIST_JS, true);
+      return text(value ?? { supported: false, tools: [] });
+    }
+    case "session_webmcp_call": {
+      const value = await browser.evalIn(
+        browser.targetFor(args.tabId),
+        webmcpCallExpression(args.name, args.arguments ?? {}),
+        true
+      );
+      return text(value ?? { error: "the WebMCP call returned nothing" });
     }
     case "session_screenshot": {
       const targetId = browser.targetFor(args.tabId);

@@ -97,12 +97,15 @@ how the site used to look.
 
 ## What the extension adds
 
-The bridge on its own serves 15 tools against a standalone browser: `session_install`,
+The bridge on its own serves 17 tools against a standalone browser: `session_install`,
 `session_health`, `session_list_tabs`, `session_navigate`, `session_snapshot`,
 `session_read_page`, `session_click`, `session_fill`, `session_type`, `session_select`,
-`session_press`, `session_evaluate`, `session_screenshot`, `session_wait` and `session_read_url`
+`session_press`, `session_evaluate`, `session_webmcp_list`, `session_webmcp_call`,
+`session_screenshot`, `session_wait` and `session_read_url`
 (a public page as Markdown, without opening a tab). That is
-enough to browse, read and fill in almost anything.
+enough to browse, read and fill in almost anything — and on a page that exposes WebMCP
+tools, `session_webmcp_list` + `session_webmcp_call` drive its intended structured
+interface instead of DOM actuation.
 
 The other eight refuse without the extension, so don't plan a standalone run around them:
 `session_close_tab`, `session_login`, `session_store_login`, `session_record_start`,
