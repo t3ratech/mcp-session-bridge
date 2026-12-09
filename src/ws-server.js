@@ -57,6 +57,45 @@ export function sessionWsBasePort(env = process.env) {
 }
 
 /**
+ * Which browser this bridge should prefer when several carry the extension.
+ *
+ * Chrome and Brave on one machine both dial every bridge, and `pickConn` used
+ * to pin whichever reported tabs first — so automation could land in the
+ * browser the user is not signed into. `T3RNEL_SESSION_BROWSER_NAME` names the
+ * preference directly ("chrome", "brave", "edge", …); unset, the basename of
+ * `T3RNEL_SESSION_BROWSER` — already the "which browser" knob for standalone
+ * mode — is read the same way. Returns a Set of canonical names, or null for
+ * no preference.
+ */
+export function preferredBrowserNames(env = process.env) {
+  const explicit = (env.T3RNEL_SESSION_BROWSER_NAME ?? "").trim();
+  const raw = explicit || String(env.T3RNEL_SESSION_BROWSER ?? "").trim().split(/[\\/]/).pop() || "";
+  const names = new Set();
+  for (const part of raw.split(/[,\s]+/)) {
+    const canonical = canonicalBrowserName(part);
+    if (canonical) names.add(canonical);
+  }
+  return names.size > 0 ? names : null;
+}
+
+/** Fold a brand, binary name or user agent fragment to a canonical browser name. */
+export function canonicalBrowserName(text) {
+  const t = String(text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!t) return null;
+  if (t.includes("brave")) return "brave";
+  if (t.includes("edge") || t.startsWith("edg")) return "edge";
+  if (t.includes("opera") || t.startsWith("opr")) return "opera";
+  if (t.includes("firefox")) return "firefox";
+  // "Chromium" is the engine brand every Chromium browser reports — Brave and
+  // Edge carry it too — so it must not fold into "chrome" or a chrome
+  // preference would match them all.
+  if (t === "chromium") return "chromium";
+  if (t.includes("chrom")) return "chrome"; // googlechrome and chrome alike
+  if (t.includes("safari")) return "safari";
+  return t;
+}
+
+/**
  * A stable identity for this user's bridges, so the extension's one-time
  * approval survives restarts of the bridge process. 0600 like the relay
  * socket: it separates users, not same-UID processes — the pairing card is
@@ -251,6 +290,96 @@ export async function startExtensionWebSocket({
   let onDisconnect = () => {};
   /** Conn pinned after proving it can enumerate real tabs. */
   let preferred = 0;
+  /** conn -> Set of canonical browser names, probed once per connection. */
+  const connBrowsers = new Map();
+  const browserPref = preferredBrowserNames(env);
+
+  /** One browser-control probe against a connection; resolves the tool result or null. */
+  async function connTool(conn, name, args, timeoutMs = probeTimeoutMs) {
+    const target = sessions.get(conn);
+    if (!target) return null;
+    const requestId = `w${nextId++}`;
+    try {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(requestId);
+          reject(new Error("probe timeout"));
+        }, timeoutMs);
+        pending.set(requestId, { conn, resolve, reject, timer });
+        target.send(JSON.stringify({
+          jsonrpc: "2.0", method: "tools/call",
+          params: { name, arguments: args },
+          id: requestId,
+        }));
+      });
+    } catch { return null; }
+  }
+
+  /**
+   * The page expression that answers "which browser is this" — UA-CH brands
+   * name Brave, Edge and Opera where the UA string still says Chrome.
+   */
+  const BRANDS_CODE =
+    "JSON.stringify(navigator.userAgentData && navigator.userAgentData.brands ? " +
+    "navigator.userAgentData.brands.map(function (b) { return b.brand; }) : [navigator.userAgent])";
+  /** Schemes an extension cannot script — skipped before spending an evaluate on them. */
+  const UNSCRIPTABLE_TAB = /^(chrome|edge|about|chrome-extension|moz-extension|devtools|view-source|file):/i;
+  /** Where the fallback probe tab loads when the browser has no scriptable tab open. */
+  const PROBE_URL = "https://example.com/";
+
+  function mcpText(result) {
+    const text = result?.content?.[0]?.text;
+    if (typeof text !== "string") return null;
+    try { return JSON.parse(text); } catch { return null; }
+  }
+
+  /** The brands a browser_evaluate answer carries, unwrapping its JSON-string payload. */
+  function evaluateBrands(evaluated) {
+    let value = evaluated?.result;
+    if (typeof value === "string") {
+      try { value = JSON.parse(value); } catch { return []; }
+    }
+    return Array.isArray(value) ? value.filter((brand) => typeof brand === "string") : [];
+  }
+
+  function addBrands(names, evaluated) {
+    for (const brand of evaluateBrands(evaluated)) {
+      const canonical = canonicalBrowserName(brand);
+      if (canonical) names.add(canonical);
+    }
+    return names.size > 0;
+  }
+
+  /**
+   * Which browser a connection drives. Page brands are the only signal the
+   * store extension exposes, and only a scriptable tab can answer — chrome://,
+   * about: and friends refuse injection. So each ready tab is tried in turn,
+   * and when none can answer a throwaway background tab is opened on a real
+   * page, read, and closed. Cached per connection: a browser does not change
+   * mid-session.
+   */
+  async function connBrowserNames(conn) {
+    if (connBrowsers.has(conn)) return connBrowsers.get(conn);
+    const names = new Set();
+    const tabs = mcpText(await connTool(conn, "browser_list_tabs", {}));
+    const candidates = (Array.isArray(tabs) ? tabs : [])
+      .filter((tab) => tab && typeof tab.id === "number" && typeof tab.url === "string" && !UNSCRIPTABLE_TAB.test(tab.url))
+      .slice(0, 4);
+    for (const tab of candidates) {
+      if (addBrands(names, mcpText(await connTool(conn, "browser_evaluate", { code: BRANDS_CODE, tabId: tab.id })))) break;
+    }
+    if (names.size === 0) {
+      const nav = mcpText(await connTool(conn, "browser_navigate", { url: PROBE_URL, newTab: true, background: true }, probeTimeoutMs * 3));
+      const probeTabId = nav && typeof nav.id === "number" ? nav.id : undefined;
+      if (probeTabId !== undefined) {
+        addBrands(names, mcpText(await connTool(conn, "browser_evaluate", { code: BRANDS_CODE, tabId: probeTabId })));
+        await connTool(conn, "browser_close_tab", { tabId: probeTabId });
+      }
+    }
+    connBrowsers.set(conn, names);
+    log(`mcp-session-bridge: conn ${conn} browser -> ${[...names].join(",") || "unknown"}`);
+    return names;
+  }
 
   /**
    * Which connected browser a call goes to.
@@ -265,9 +394,45 @@ export async function startExtensionWebSocket({
    * connection is used, as before. With one browser connected there is nothing to choose
    * and nothing is probed, so a single browser, or an extension that predates the probe,
    * never waits on it. Only a count is logged, never a tab title or address.
+   *
+   * When `T3RNEL_SESSION_BROWSER_NAME`/`T3RNEL_SESSION_BROWSER` names a browser, a
+   * ready connection whose page brands match it wins before the tab probe runs;
+   * conns that cannot be identified, or none that match, fall through to the probe.
+   *
+   * `browserName` is the per-call override a caller may pass (the `browser`
+   * argument on a session tool): it wins over the env preference for that call
+   * only, and an unmatched or unknown name falls back to the env preference,
+   * then to the ordinary first-with-tabs choice — a hint, never a refusal.
    */
-  async function pickConn() {
-    if (preferred && ready.has(preferred)) return preferred;
+  async function pickConn(browserName) {
+    const wanted = browserName ? canonicalBrowserName(browserName) : null;
+    // The preference chain, in order: the per-call name, then the env
+    // preference. Each is tried against every ready conn before the next —
+    // a per-call name that matches nothing must not shadow a working env pick.
+    const prefs = [];
+    if (wanted) prefs.push(wanted);
+    if (browserPref) prefs.push(...browserPref);
+    const uniquePrefs = [...new Set(prefs)];
+    if (uniquePrefs.length === 0) {
+      if (preferred && ready.has(preferred)) return preferred;
+    } else {
+      for (const prefName of uniquePrefs) {
+        if (preferred && ready.has(preferred)) {
+          const pinnedNames = await connBrowserNames(preferred);
+          if (pinnedNames.has(prefName)) return preferred;
+        }
+        for (const conn of ready) {
+          if (conn === preferred) continue;
+          const names = await connBrowserNames(conn);
+          if (names.has(prefName)) {
+            preferred = conn;
+            log(`mcp-session-bridge: preferred ${prefName} browser on conn ${conn}`);
+            return conn;
+          }
+        }
+      }
+      preferred = 0;
+    }
     if (ready.size === 1) return ready.values().next().value;
     for (const conn of ready) {
       const target = sessions.get(conn);
@@ -302,6 +467,7 @@ export async function startExtensionWebSocket({
   function dropConnection(conn) {
     const wasReady = ready.delete(conn);
     sessions.delete(conn);
+    connBrowsers.delete(conn);
     for (const [requestId, entry] of pending) {
       if (entry.conn === conn) {
         pending.delete(requestId);
@@ -430,10 +596,32 @@ export async function startExtensionWebSocket({
      * window instead of failing fast.
      */
     extensionExpected: () => everReady || extensionSeenRecently(),
+    /** True when T3RNEL_SESSION_BROWSER/_NAME configured a browser preference. */
+    hasBrowserPreference: () => browserPref !== null,
+    /**
+     * True once a ready connection satisfies the requested browser — the
+     * per-call name when given, else the configured preference, else any ready
+     * connection. Probes each conn's page brands once and caches them, so
+     * polling this is cheap after the first pass.
+     */
+    async preferredReady(browserName) {
+      const wanted = browserName ? canonicalBrowserName(browserName) : null;
+      const prefs = new Set();
+      if (wanted) prefs.add(wanted);
+      if (browserPref) for (const name of browserPref) prefs.add(name);
+      if (prefs.size === 0) return ready.size > 0;
+      for (const conn of ready) {
+        const names = await connBrowserNames(conn);
+        for (const name of names) {
+          if (prefs.has(name)) return true;
+        }
+      }
+      return false;
+    },
     set onDisconnect(callback) { onDisconnect = callback ?? (() => {}); },
     get onDisconnect() { return onDisconnect; },
-    async call(payload, timeoutMs = 30000) {
-      const conn = await pickConn();
+    async call(payload, timeoutMs = 30000, options = {}) {
+      const conn = await pickConn(options?.browser);
       const target = conn === undefined ? undefined : sessions.get(conn);
       if (!target) {
         return Promise.reject(new Error("The extension has not approved this bridge yet"));

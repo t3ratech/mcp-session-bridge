@@ -30,13 +30,14 @@
  */
 
 import { createInterface } from "node:readline";
+import { spawn } from "node:child_process";
 import net from "node:net";
 import { constants as osConstants } from "node:os";
 import { createFrameDecoder, encodeFrame } from "./framing.js";
 import { filterByProfiles, parseToolProfiles } from "./profiles.js";
 import { SESSION_TOOLS, STANDALONE_TOOLS, SUPPORTED_MCP_CLIENTS, findTool, toWireTool, validateArguments } from "./tools.js";
 import { resolveSocketPath } from "./relay.js";
-import { startExtensionWebSocket } from "./ws-server.js";
+import { startExtensionWebSocket, preferredBrowserNames, canonicalBrowserName } from "./ws-server.js";
 import { defaultHostPath, installHosts, uninstallHosts, printInstallSummary } from "./install.js";
 import { StandaloneBrowser, executeStandaloneTool } from "./cdp.js";
 import { readUrl } from "./read-url.js";
@@ -139,6 +140,36 @@ export function parseTimeoutMs(env = process.env, defaultMs = 30000) {
   const value = Number.parseInt(raw, 10);
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(`T3RNEL_SESSION_TIMEOUT_MS must be a positive integer, received ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
+/**
+ * `T3RNEL_SESSION_WAIT_FOR_WS_MS`: how long a tools/call waits for the
+ * dial-out WebSocket transport before falling back to the relay socket.
+ * Unset or 0 keeps the historical preference — relay the moment it answers.
+ */
+export function parseWaitForWsMs(env = process.env) {
+  const raw = env.T3RNEL_SESSION_WAIT_FOR_WS_MS;
+  if (raw === undefined || raw === null || raw === "") return 0;
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`T3RNEL_SESSION_WAIT_FOR_WS_MS must be a non-negative integer, received ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
+/**
+ * `T3RNEL_SESSION_LAUNCH_GRACE_MS`: after the ws wait expires with the wanted
+ * browser still absent, the bridge may launch T3RNEL_SESSION_BROWSER and wait
+ * this long for its extension to dial in. Default 30s.
+ */
+export function parseLaunchGraceMs(env = process.env) {
+  const raw = env.T3RNEL_SESSION_LAUNCH_GRACE_MS;
+  if (raw === undefined || raw === null || raw === "") return 30000;
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`T3RNEL_SESSION_LAUNCH_GRACE_MS must be a non-negative integer, received ${JSON.stringify(raw)}`);
   }
   return value;
 }
@@ -264,6 +295,34 @@ export function startMcpServer({
   const log = (line) => stderr.write(`${line}\n`);
   const relay = new RelayClient(resolveSocketPath(env), { timeoutMs, log });
   const mode = (env.T3RNEL_SESSION_MODE ?? "auto").toLowerCase();
+  const waitForWsMs = parseWaitForWsMs(env);
+  const launchGraceMs = parseLaunchGraceMs(env);
+  const envBrowserPref = preferredBrowserNames(env);
+  /** One launch attempt per bridge process — a browser that stays closed must not respawn per call. */
+  let browserLaunched = false;
+
+  /**
+   * Start the configured browser when the wanted one never connected. Only
+   * fires for the browser T3RNEL_SESSION_BROWSER names — launching some other
+   * binary would not produce the extension conn being waited for.
+   */
+  function launchPreferredBrowser(wantedBrowser) {
+    const binary = (env.T3RNEL_SESSION_BROWSER ?? "").trim();
+    if (!binary || !existsSync(binary)) return false;
+    const wantedNames = wantedBrowser
+      ? [canonicalBrowserName(wantedBrowser)].filter(Boolean)
+      : [...(envBrowserPref ?? [])];
+    const binName = canonicalBrowserName(binary.split(/[\\/]/).pop() ?? "");
+    if (!binName || wantedNames.length === 0 || !wantedNames.includes(binName)) return false;
+    try {
+      spawn(binary, [], { detached: true, stdio: "ignore" }).unref();
+      log(`mcp-session-bridge: launched ${binName} browser to serve the session`);
+      return true;
+    } catch (error) {
+      log(`mcp-session-bridge: could not launch ${binary}: ${error.message}`);
+      return false;
+    }
+  }
   let activeToolCalls = 0;
   let shuttingDown = false;
 
@@ -322,9 +381,56 @@ export function startMcpServer({
     );
   }
 
-  /** The WebSocket when it is up, else the relay — which refuses by name when it is not. */
-  function callExtension(payload, callTimeoutMs = timeoutMs) {
-    return ws !== null && ws.isConnected() ? ws.call(payload, callTimeoutMs) : relay.call(payload, callTimeoutMs);
+  /**
+   * The WebSocket when it is up, else the relay — which refuses by name when it is not.
+   *
+   * The relay socket has exactly one owner: whichever browser's native host bound
+   * `bridge.sock` first, forever. It cannot honour a browser preference, while the
+   * WebSocket can — `pickConn` routes by the brands each browser reports. A caller
+   * that names a browser (T3RNEL_SESSION_BROWSER/_NAME) and sets
+   * T3RNEL_SESSION_WAIT_FOR_WS_MS therefore waits for the dial-out transport
+   * before falling back, so signed-in-session work lands in the configured
+   * browser instead of whichever happened to spawn the host. The wait only runs
+   * while a ws-capable extension is plausibly present; otherwise the relay
+   * answers immediately, exactly as before.
+   */
+  async function callExtension(payload, callTimeoutMs = timeoutMs, wantedBrowser = null) {
+    await wsStarted;
+    const wantsBrowser = wantedBrowser !== null || (ws !== null && ws.hasBrowserPreference());
+    const wsReady = async (budgetMs) => {
+      const deadline = Date.now() + budgetMs;
+      while (Date.now() < deadline) {
+        const ready = wantsBrowser ? await ws.preferredReady(wantedBrowser) : ws.isConnected();
+        if (ready) return true;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      return false;
+    };
+    if (ws !== null && ws.isConnected() && !wantsBrowser) {
+      return ws.call(payload, callTimeoutMs);
+    }
+    if (waitForWsMs > 0 && ws !== null && (ws.hasExtensionSocket() || ws.extensionExpected())) {
+      // With a configured or per-call browser, "connected" is not enough — the
+      // ready conn could be the browser the caller did not ask for, so
+      // readiness means a conn whose page brands match. The relay is the
+      // fallback once the budget is spent: it has exactly one owner and cannot
+      // honour a preference.
+      if (await wsReady(waitForWsMs)) {
+        return ws.call(payload, callTimeoutMs, { browser: wantedBrowser });
+      }
+      // The wanted browser never connected: when the env names its binary,
+      // start it — the extension dials in within seconds — and grant one
+      // launch grace period before settling for whatever is running.
+      if (!browserLaunched && ws.extensionExpected() && launchPreferredBrowser(wantedBrowser)) {
+        browserLaunched = true;
+        if (await wsReady(launchGraceMs)) {
+          return ws.call(payload, callTimeoutMs, { browser: wantedBrowser });
+        }
+      }
+    } else if (ws !== null && ws.isConnected()) {
+      return ws.call(payload, callTimeoutMs, { browser: wantedBrowser });
+    }
+    return relay.call(payload, callTimeoutMs);
   }
 
   /**
@@ -532,9 +638,23 @@ export function startMcpServer({
     if (typeof name !== "string") {
       throw new McpError(-32602, `Unknown tool: ${String(name)}. Call tools/list for the available tools.`);
     }
+    /**
+     * `browser` is a transport hint, not a tool argument: it picks which
+     * connected browser serves the call and must never reach the extension —
+     * every tool schema is additionalProperties:false. It is lifted out before
+     * validation and forwarded as routing metadata instead.
+     */
+    let wantedBrowser = null;
+    let routeArgs = args;
+    if (args !== null && typeof args === "object" && !Array.isArray(args)
+        && typeof args.browser === "string" && args.browser.trim() !== "") {
+      wantedBrowser = args.browser.trim();
+      routeArgs = { ...args };
+      delete routeArgs.browser;
+    }
     if (name === "session_install") {
       const tool = findTool(name);
-      const validation = validateArguments(args, tool.inputSchema);
+      const validation = validateArguments(routeArgs, tool.inputSchema);
       if (validation) throw new McpError(-32602, validation);
       const details = installInstructions();
       // Readable prose first: the caller is usually an assistant relaying this to a
@@ -556,21 +676,21 @@ export function startMcpServer({
     // The schema sees what the caller sent — a ref is a first-class way to name an
     // element. Only the extension path translates it: the standalone browser stamped the
     // ref onto the element itself and resolves it there, and has no selector to hand back.
-    const validation = validateArguments(args, tool.inputSchema);
+    const validation = validateArguments(routeArgs, tool.inputSchema);
     if (validation) throw new McpError(-32602, validation);
     // Answered here in every mode: it is a plain fetch, so it neither needs the browser nor
     // is made better by one.
     if (name === "session_read_url") {
       try {
-        return asToolResult(await readUrl(args, { addressPolicy: readUrlPolicy }));
+        return asToolResult(await readUrl(routeArgs, { addressPolicy: readUrlPolicy }));
       } catch (error) {
         throw new McpError(-32000, error.message);
       }
     }
-    const forExtension = () => (tool.inputSchema.properties?.selector ? resolveRef(args) : args);
+    const forExtension = () => (tool.inputSchema.properties?.selector ? resolveRef(routeArgs) : routeArgs);
 
     if (mode === "standalone") {
-      return executeStandaloneTool(standalone, name, args);
+      return executeStandaloneTool(standalone, name, routeArgs);
     }
     /**
      * Only "auto" reaches here unconnected: in "extension" mode `resolveTool` has already
@@ -589,7 +709,7 @@ export function startMcpServer({
       const standaloneNames = new Set(STANDALONE_TOOLS.map((t) => t.name));
       const needsExtension = tool.requiresExtension === true || !standaloneNames.has(name);
       if (!needsExtension) {
-        return executeStandaloneTool(standalone, name, args);
+        return executeStandaloneTool(standalone, name, routeArgs);
       }
       throw new McpError(-32000, extensionPresent() ? EXTENSION_ASLEEP : EXTENSION_REQUIRED);
     }
@@ -597,9 +717,9 @@ export function startMcpServer({
       jsonrpc: "2.0",
       method: "tools/call",
       params: { name: browserToolFor(name), arguments: forExtension() },
-    });
+    }, timeoutMs, wantedBrowser);
     if (name === "session_snapshot") {
-      rememberRefs(args.tabId, result?.content?.[0]?.text);
+      rememberRefs(routeArgs.tabId, result?.content?.[0]?.text);
     }
     return result;
   }
@@ -729,7 +849,17 @@ Environment:
   T3RNEL_SESSION_MODE         auto (default) | extension | standalone
   T3RNEL_SESSION_PORT         base port for the loopback WebSocket (default 17311, range of 8)
   T3RNEL_SESSION_SOCKET       override the legacy relay socket path (testing)
-  T3RNEL_SESSION_BROWSER      browser binary for standalone mode
+  T3RNEL_SESSION_BROWSER      browser binary for standalone mode; its basename also names the
+                              preferred extension browser when several are connected
+  T3RNEL_SESSION_BROWSER_NAME preferred extension browser by name (chrome, brave, edge, …);
+                              overrides the name read from T3RNEL_SESSION_BROWSER
+  T3RNEL_SESSION_WAIT_FOR_WS_MS  ms a call waits for the dial-out WebSocket before using the
+                              relay socket (default 0 = relay immediately). The relay has one
+                              owner — whichever browser spawned the native host — so callers
+                              that need a specific browser should set this
+  T3RNEL_SESSION_LAUNCH_GRACE_MS ms to keep waiting after the bridge launches
+                              T3RNEL_SESSION_BROWSER because the wanted browser never
+                              connected (default 30000; 0 disables the extra wait)
   T3RNEL_SESSION_PROFILE      browser profile dir for standalone mode
   T3RNEL_SESSION_HEADLESS     "1" runs the standalone browser headless
   T3RNEL_SESSION_TIMEOUT_MS   per-call timeout (default 30000)
@@ -752,6 +882,17 @@ Two transports serve the same tool surface:
                itself (the extension is the closed, shipped component, so
                enforcement lives there). Bridges and extensions older than
                1.3.0 can still use the relay-socket/native-host path.
+
+Choosing the browser: any session_* tool accepts an optional "browser"
+argument ("chrome", "brave", "edge", …) — a routing hint, stripped before the
+call reaches the extension. Resolution order: the per-call "browser", then
+T3RNEL_SESSION_BROWSER_NAME / the basename of T3RNEL_SESSION_BROWSER, then
+whichever connected browser reports tabs first. The relay socket cannot
+honour a preference — it has exactly one owner — so callers that need a
+specific browser should also set T3RNEL_SESSION_WAIT_FOR_WS_MS; when the
+wanted browser still has not connected after that budget and
+T3RNEL_SESSION_BROWSER names a real binary, the bridge launches it and waits
+T3RNEL_SESSION_LAUNCH_GRACE_MS more for its extension to dial in.
   standalone — the free path. The server launches and drives its own
                dedicated browser over CDP (persistent profile under
                ~/.t3rnel/session-bridge/browser-profile), the same model
