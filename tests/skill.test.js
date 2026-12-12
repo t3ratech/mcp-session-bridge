@@ -26,7 +26,7 @@ const skillText = Object.fromEntries(
   skillNames.map((name) => [name, readFileSync(join(skillsDir, name, "SKILL.md"), "utf8")]));
 const skill = skillText["signed-in-browser"];
 const { TOOL_DEFINITIONS, STANDALONE_TOOLS, EXTENSION_ONLY_TOOLS } = await import(join(root, "src", "tools.js"));
-const { browserToolsRegistry } = await import("./_t3rnel-root.mjs");
+const { browserToolsRegistry, extensionSrcRoot } = await import("./_t3rnel-root.mjs");
 const known = new Set(TOOL_DEFINITIONS.map((t) => t.name));
 
 describe("the skill describes the server that actually exists", () => {
@@ -49,7 +49,7 @@ describe("the skill describes the server that actually exists", () => {
     // Registered is not published: the licence-trio tools never reach the MCP
     // surface, so the served count is the registry minus MCP_INTERNAL_ONLY.
     const gate = readFileSync(
-      join(root, "..", "..", "browser", "t3rnel-browser", "src", "approval-gate.ts"), "utf8",
+      join(extensionSrcRoot(), "approval-gate.ts"), "utf8",
     );
     const iOpen = gate.indexOf("[", gate.indexOf("export const MCP_INTERNAL_ONLY"));
     const internal = [...gate.slice(iOpen, gate.indexOf("]);", iOpen)).matchAll(/"([a-z0-9_]+)"/g)];
@@ -244,17 +244,18 @@ describe("every skill in this repository", () => {
 describe("the README states the counts the server serves", () => {
   test("extension and bridge-listing counts match the registry", () => {
     const readme = readFileSync(join(root, "README.md"), "utf8");
-    const registry = readFileSync(join(root, "..", "..", "browser", "t3rnel-browser", "src", "browser-tools.ts"), "utf8");
+    const registry = readFileSync(join(extensionSrcRoot(), "browser-tools.ts"), "utf8");
     const open = registry.indexOf("[", registry.indexOf("export const BROWSER_TOOL_NAMES"));
     const names = [...registry.slice(open, registry.indexOf("] as const", open)).matchAll(/"([a-z0-9_]+)"/g)];
-    const gate = readFileSync(join(root, "..", "..", "browser", "t3rnel-browser", "src", "approval-gate.ts"), "utf8");
+    const gate = readFileSync(join(extensionSrcRoot(), "approval-gate.ts"), "utf8");
     const iOpen = gate.indexOf("[", gate.indexOf("export const MCP_INTERNAL_ONLY"));
     const internal = [...gate.slice(iOpen, gate.indexOf("]);", iOpen)).matchAll(/"([a-z0-9_]+)"/g)];
     const extension = names.length - internal.length;
     assert.match(readme, new RegExp(`exposes ${extension} browser tools\\b`), `the README does not say the extension exposes ${extension}`);
-    assert.match(readme, new RegExp(`listing to ${extension + 2}\\b`), `the README does not say the bridge lists ${extension + 2}`);
-    // Some MCP clients refuse a server listing more than 100 tools. The README promises
-    // the count stays under it, so the promise is a test, not a hope.
-    assert.ok(extension + 2 <= 100, `the bridge lists ${extension + 2} tools, over the 100-tool client limit the README promises to stay under`);
+    // The merged listing (extension + session_install + session_read_url) is over the
+    // 100-tool ceiling some MCP clients enforce, so the bridge caps what it lists at 100
+    // and the README must promise that cap rather than a count under it.
+    assert.ok(extension + 2 > 100, `expected the merged listing to exceed the ceiling, got ${extension + 2}`);
+    assert.match(readme, /100-tool limit/, "the README does not state the 100-tool listing cap");
   });
 });

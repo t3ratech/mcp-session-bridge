@@ -50,13 +50,13 @@ are partly supported; the extension's manifest generator states which capabiliti
 absent on each. Standalone mode has no browser requirement at all — it launches its own CDP
 browser.
 
-The extension exposes 97 browser tools over this bridge — the full surface minus three
+The extension exposes 107 browser tools over this bridge — the full surface minus five
 licence-maintenance tools that stay panel-only — subject to the extension's own Pro
-gating. The count stays under the 100-tool limit some MCP clients enforce, and
-`session_install` (setup instructions) and `session_read_url` (a public page as Markdown) bring the bridge's own listing to 99.
-An older extension that publishes 100 tools would push the merged list past that limit —
-Google Antigravity refuses to install it — so the bridge then leaves `session_md_diff` and
-`session_check_spelling` unlisted. They still run when called by name.
+gating. `session_install` (setup instructions) and `session_read_url` (a public page as
+Markdown) bring the merged listing to 109, so the bridge caps what it lists at the
+100-tool limit some MCP clients enforce: the lowest-value verbs — `session_md_diff`,
+`session_check_spelling`, the duplicate `session_viewport_set`, and several single-purpose
+diagnostic helpers — stay unlisted but still run when called by name.
 
 ## Supported clients
 
@@ -109,7 +109,7 @@ Claude Code and Claude Desktop, Cursor, VS Code, Windsurf, Antigravity, IntelliJ
 
 ### How many tools does it expose?
 
-The extension exposes 97 browser tools over this bridge, and `session_install` and `session_read_url` bring the bridge's own listing to 99 — under the 100-tool limit some clients enforce.
+The extension exposes 107 browser tools over this bridge, and `session_install` and `session_read_url` bring the merged listing to 109 — so the bridge caps its listing at the 100-tool limit some clients enforce, leaving the lowest-value verbs unlisted but still callable by name.
 
 The tool list is about 15,000 tokens of every session, so a client that only needs the everyday verbs can list fewer: `T3RNEL_SESSION_TOOLS=core` (or `--tools core`) lists the 24 tools that cover navigating, reading, clicking, typing and screenshots, and `--tools core,network,design` adds those profiles (`network`, `design`, `test`, `vault`, `page`). `all` is the default. A tool that is not listed can still be called by name, and an unknown profile name stops the bridge at startup rather than listing nothing.
 

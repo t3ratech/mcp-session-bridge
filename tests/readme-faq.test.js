@@ -51,8 +51,11 @@ test("the tool counts equal what the extension publishes, plus the bridge's own 
   const internal = [...gate.slice(gate.indexOf("[", start), gate.indexOf("]);", start)).matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]);
   const published = names.length - internal.length;
   assert.ok(flat(section).includes(`exposes ${published} browser tools`), `FAQ must say ${published}`);
-  assert.ok(flat(section).includes(`listing to ${published + 2}`), `FAQ must say ${published + 2}`);
-  assert.ok(published + 2 < 100, "the FAQ claims the listing is under the 100-tool ceiling");
+  // The merged surface (published + session_install + session_read_url) now exceeds the
+  // 100-tool ceiling clients enforce, so the bridge caps its listing at 100 and the FAQ
+  // must say so rather than claim the whole surface is listed.
+  assert.ok(published + 2 > 100, "the merged surface exceeds the ceiling; the FAQ must state the cap");
+  assert.ok(flat(section).includes("100-tool limit"), "the FAQ must state the 100-tool listing cap");
 });
 
 test("the FAQ states the bridge is loopback-only, which the server enforces", () => {

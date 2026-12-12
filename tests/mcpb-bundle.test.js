@@ -14,7 +14,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
-import { browserToolsRegistry } from "./_t3rnel-root.mjs";
+import { browserToolsRegistry, extensionSrcRoot } from "./_t3rnel-root.mjs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,7 +65,7 @@ describe("the MCPB manifest describes the server that is actually shipped", () =
     const names = [...registry.slice(open, registry.indexOf("] as const", open)).matchAll(/"([a-z0-9_]+)"/g)];
     assert.ok(names.length > 50, "the extension registry parsed to an implausible count");
     const gate = readFileSync(
-      join(root, "..", "..", "browser", "t3rnel-browser", "src", "approval-gate.ts"), "utf8",
+      join(extensionSrcRoot(), "approval-gate.ts"), "utf8",
     );
     const iOpen = gate.indexOf("[", gate.indexOf("export const MCP_INTERNAL_ONLY"));
     const internal = [...gate.slice(iOpen, gate.indexOf("]);", iOpen)).matchAll(/"([a-z0-9_]+)"/g)];
@@ -81,7 +81,7 @@ describe("the MCPB manifest describes the server that is actually shipped", () =
     const open = registry.indexOf("[", registry.indexOf("export const BROWSER_TOOL_NAMES"));
     const names = [...registry.slice(open, registry.indexOf("] as const", open)).matchAll(/"([a-z0-9_]+)"/g)];
     const gate = readFileSync(
-      join(root, "..", "..", "browser", "t3rnel-browser", "src", "approval-gate.ts"), "utf8",
+      join(extensionSrcRoot(), "approval-gate.ts"), "utf8",
     );
     const iOpen = gate.indexOf("[", gate.indexOf("export const MCP_INTERNAL_ONLY"));
     const internal = [...gate.slice(iOpen, gate.indexOf("]);", iOpen)).matchAll(/"([a-z0-9_]+)"/g)];

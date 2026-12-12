@@ -547,6 +547,237 @@ export const TOOL_DEFINITIONS = [
       additionalProperties: false,
     },
   },
+  // ------------------------------------------------------------------
+  // Emulation & environment controls. These have no `requiresExtension`
+  // flag: standalone mode implements every one of them directly over CDP
+  // (Emulation.*, Network.*), which is exactly what the T3rnel Browser
+  // extension does internally for its browser_* twins. When the
+  // extension grows matching tools the same session_* names reach them
+  // unchanged.
+  // ------------------------------------------------------------------
+  {
+    name: "session_set_viewport",
+    annotations: {
+      title: "Set viewport and device metrics",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Override the page viewport via CDP Emulation.setDeviceMetricsOverride: width, height, device pixel ratio and mobile flag (which also enables touch emulation). Pass mobile=false and omit deviceScaleFactor to return to the real window size. Affects layout, media queries and touch behaviour for subsequent navigations and snapshots.",
+    inputSchema: {
+      type: "object",
+      required: ["width", "height"],
+      properties: {
+        width: { type: "integer", minimum: 1, description: "Viewport width in CSS pixels" },
+        height: { type: "integer", minimum: 1, description: "Viewport height in CSS pixels" },
+        deviceScaleFactor: { type: "number", exclusiveMinimum: 0, description: "Device pixel ratio; omit to keep the display's own" },
+        mobile: { type: "boolean", description: "Emulate a mobile viewport (also enables touch); default false" },
+        tabId: { type: "integer", description: "Tab to emulate; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_set_geolocation",
+    annotations: {
+      title: "Set geolocation",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Override the page's geolocation via CDP: grants the geolocation permission for the session and sets Emulation.setGeolocationOverride. Pass enable=false to clear the override and revoke the grant. Coordinates are WGS84 decimal degrees.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        enable: { type: "boolean", default: true, description: "false clears the override" },
+        latitude: { type: "number", minimum: -90, maximum: 90, description: "Latitude in decimal degrees" },
+        longitude: { type: "number", minimum: -180, maximum: 180, description: "Longitude in decimal degrees" },
+        accuracy: { type: "number", exclusiveMinimum: 0, description: "Horizontal accuracy in metres (default 150)" },
+        tabId: { type: "integer", description: "Tab to emulate; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_set_network_condition",
+    annotations: {
+      title: "Set network conditions",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Emulate network speed and reliability via CDP Network.emulateNetworkConditions. profile is one of: offline, slow-3g, fast-3g, 4g, none (unlimited). Custom latencyMs/throughputKbps/downstreamKbps/upstreamKbps values override the named profile when given.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile: { type: "string", enum: ["offline", "slow-3g", "fast-3g", "4g", "none"], description: "Named condition preset (default none)" },
+        latencyMs: { type: "number", minimum: 0, description: "Round-trip latency in milliseconds" },
+        throughputKbps: { type: "number", exclusiveMinimum: 0, description: "Throughput in kilobits per second (both directions)" },
+        offline: { type: "boolean", description: "Force offline mode regardless of profile" },
+        tabId: { type: "integer", description: "Tab to emulate; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_set_extra_headers",
+    annotations: {
+      title: "Set extra HTTP headers",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Inject HTTP headers on every request the tab makes, via CDP Network.setExtraHTTPHeaders — the mechanism browser extensions and test harnesses use to simulate personas. Headers persist until replaced or cleared with session_clear_extra_headers. Authorization, Cookie and Host are refused: credentials belong to the vault, not header strings.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        headers: { type: "object", additionalProperties: { type: "string" }, description: "Header name → value map to inject on all requests" },
+        tabId: { type: "integer", description: "Tab to affect; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_clear_extra_headers",
+    annotations: {
+      title: "Clear injected HTTP headers",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description: "Remove all headers previously set with session_set_extra_headers on the tab.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tabId: { type: "integer", description: "Tab to affect; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_emulate_media",
+    annotations: {
+      title: "Emulate media features",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Emulate CSS media features via CDP Emulation.setEmulatedMedia: prefers-color-scheme (light|dark|no-preference), prefers-reduced-motion (reduce|no-preference), color-gamut (srgb|p3|rec2020), forced-colors (active|none), and the display-type media (screen|print). Pass an empty features object to clear all emulation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        features: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: "Media feature → value map, e.g. {\"prefers-color-scheme\": \"dark\", \"prefers-reduced-motion\": \"reduce\"}",
+        },
+        tabId: { type: "integer", description: "Tab to emulate; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_set_user_agent",
+    annotations: {
+      title: "Set user agent",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Override the tab's user agent via CDP Emulation.setUserAgentOverride, optionally with a different client-hints acceptLanguage and platform. Pass userAgent empty string to restore the real agent.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userAgent: { type: "string", description: "User-Agent string; empty restores the browser default" },
+        acceptLanguage: { type: "string", description: "Accept-Language header value (e.g. en-US,en;q=0.9)" },
+        platform: { type: "string", description: "Navigator platform override (e.g. Win32, iPhone)" },
+        tabId: { type: "integer", description: "Tab to affect; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_set_cookie",
+    annotations: {
+      title: "Set a cookie",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Set a cookie on the tab's current domain via CDP Network.setCookie — including HttpOnly cookies that document.cookie cannot touch. Domain defaults to the page's host; path defaults to /. SameSite one of Strict|Lax|None.",
+    inputSchema: {
+      type: "object",
+      required: ["name", "value"],
+      properties: {
+        name: { type: "string" },
+        value: { type: "string" },
+        domain: { type: "string", description: "Cookie domain; defaults to the current page's host" },
+        path: { type: "string", default: "/" },
+        secure: { type: "boolean", default: false },
+        httpOnly: { type: "boolean", default: false },
+        sameSite: { type: "string", enum: ["Strict", "Lax", "None"] },
+        expires: { type: "number", description: "Unix epoch seconds; omit for a session cookie" },
+        tabId: { type: "integer", description: "Tab to affect; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_clear_cookies",
+    annotations: {
+      title: "Clear cookies",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Clear cookies via CDP. scope=browser (default) clears the whole browser profile's cookie jar — use between personas. scope=tab clears only cookies visible to the current page's domain.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scope: { type: "string", enum: ["browser", "tab"], default: "browser", description: "browser clears the profile jar; tab clears only the current domain" },
+        tabId: { type: "integer", description: "Tab to affect for scope=tab; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_set_zoom",
+    annotations: {
+      title: "Set page zoom",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "Set the page scale factor via CDP Emulation.setPageScaleFactor — the pinch-zoom level, where 1 is 100%. Useful for overflow and responsive-layout checks. Pass 1 to restore.",
+    inputSchema: {
+      type: "object",
+      required: ["level"],
+      properties: {
+        level: { type: "number", exclusiveMinimum: 0, description: "Page scale factor; 1 = 100%" },
+        tabId: { type: "integer", description: "Tab to affect; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 /**

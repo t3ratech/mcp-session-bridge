@@ -97,15 +97,19 @@ how the site used to look.
 
 ## What the extension adds
 
-The bridge on its own serves 17 tools against a standalone browser: `session_install`,
+The bridge on its own serves 27 tools against a standalone browser: `session_install`,
 `session_health`, `session_list_tabs`, `session_navigate`, `session_snapshot`,
 `session_read_page`, `session_click`, `session_fill`, `session_type`, `session_select`,
 `session_press`, `session_evaluate`, `session_webmcp_list`, `session_webmcp_call`,
-`session_screenshot`, `session_wait` and `session_read_url`
-(a public page as Markdown, without opening a tab). That is
-enough to browse, read and fill in almost anything — and on a page that exposes WebMCP
-tools, `session_webmcp_list` + `session_webmcp_call` drive its intended structured
-interface instead of DOM actuation.
+`session_screenshot`, `session_wait`, `session_read_url`
+(a public page as Markdown, without opening a tab), and the emulation set —
+`session_set_viewport`, `session_set_geolocation`, `session_set_network_condition`,
+`session_set_extra_headers`, `session_clear_extra_headers`, `session_emulate_media`,
+`session_set_user_agent`, `session_set_cookie`, `session_clear_cookies` and
+`session_set_zoom`, all implemented directly over CDP. That is
+enough to browse, read, fill and re-environment almost anything — and on a page that
+exposes WebMCP tools, `session_webmcp_list` + `session_webmcp_call` drive its intended
+structured interface instead of DOM actuation.
 
 The other eight refuse without the extension, so don't plan a standalone run around them:
 `session_close_tab`, `session_login`, `session_store_login`, `session_record_start`,
@@ -114,7 +118,9 @@ The other eight refuse without the extension, so don't plan a standalone run aro
 credential vault lives in the extension, so sign in by hand once in the standalone profile
 instead and the session persists.
 
-With the free T3rnel Browser extension connected, the same server serves 99 — the extra
+With the free T3rnel Browser extension connected, the same server serves 109 — the merged
+listing is capped at 100 for clients that enforce a tool-list ceiling, so a few
+low-value diagnostic verbs stay unlisted but still run when called by name. The extra
 ones run inside the user's real tabs:
 
 - **CSS extraction** — copy an element's *computed* styles out as a component

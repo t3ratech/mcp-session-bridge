@@ -492,6 +492,61 @@ export class StandaloneBrowser {
     });
   }
 
+  /**
+   * Browser-level CDP session (the /json/version webSocketDebuggerUrl).
+   * Needed for commands that are not page-scoped: Browser.grantPermissions
+   * and Network.clearBrowserCookies. Lazily connected, one per browser.
+   */
+  async browserSession() {
+    if (this.browserWsSession) return this.browserWsSession;
+    await this.ensureStarted();
+    const version = await this.httpJson("/json/version");
+    if (!version.webSocketDebuggerUrl) {
+      throw new Error("Browser did not expose a browser-level CDP websocket");
+    }
+    const pending = new Map();
+    let nextId = 1;
+    const ws = await connectWebSocket(version.webSocketDebuggerUrl, {
+      onMessage: (text) => {
+        const message = JSON.parse(text);
+        if (message.id == null) return;
+        const entry = pending.get(message.id);
+        if (!entry) return;
+        pending.delete(message.id);
+        clearTimeout(entry.timer);
+        if (message.error) entry.reject(new Error(`CDP browser error: ${message.error.message}`));
+        else entry.resolve(message.result);
+      },
+      onClose: () => {
+        this.browserWsSession = null;
+        for (const entry of pending.values()) {
+          clearTimeout(entry.timer);
+          entry.reject(new Error("Browser-level CDP connection closed"));
+        }
+        pending.clear();
+      },
+    });
+    this.browserWsSession = {
+      ws,
+      send: (method, params = {}) =>
+        new Promise((resolve, reject) => {
+          const id = nextId++;
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error(`CDP browser call ${method} timed out`));
+          }, this.callTimeoutMs);
+          pending.set(id, { resolve, reject, timer });
+          ws.send(JSON.stringify({ id, method, params }));
+        }),
+    };
+    return this.browserWsSession;
+  }
+
+  async browserCdp(method, params = {}) {
+    const session = await this.browserSession();
+    return session.send(method, params);
+  }
+
   async evalIn(targetId, expression, awaitPromise = false) {
     const result = await this.cdp(targetId, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise });
     if (result.exceptionDetails) {
@@ -644,6 +699,164 @@ export async function executeStandaloneTool(browser, name, args = {}) {
         throw new Error(`Timed out after ${timeoutMs}ms waiting for selector "${args.value}"`);
       }
       throw new Error(`Unknown wait condition "${args.condition}" — expected load, url, or selector`);
+    }
+    // ---------------------------------------------------------------
+    // Emulation & environment controls — all native CDP, no extension.
+    // ---------------------------------------------------------------
+    case "session_set_viewport": {
+      const targetId = browser.targetFor(args.tabId);
+      const params = {
+        width: args.width,
+        height: args.height,
+        deviceScaleFactor: args.deviceScaleFactor ?? 1,
+        mobile: args.mobile === true,
+      };
+      await browser.cdp(targetId, "Emulation.setDeviceMetricsOverride", params);
+      await browser.cdp(targetId, "Emulation.setTouchEmulationEnabled", {
+        enabled: args.mobile === true,
+        maxTouchPoints: args.mobile === true ? 5 : 1,
+      });
+      return text({ viewport: { width: args.width, height: args.height, deviceScaleFactor: params.deviceScaleFactor, mobile: params.mobile } });
+    }
+    case "session_set_geolocation": {
+      const targetId = browser.targetFor(args.tabId);
+      if (args.enable === false) {
+        await browser.cdp(targetId, "Emulation.setGeolocationOverride", {});
+        return text({ geolocation: "cleared" });
+      }
+      if (typeof args.latitude !== "number" || typeof args.longitude !== "number") {
+        throw new Error("session_set_geolocation needs numeric latitude and longitude (or enable=false to clear)");
+      }
+      const origin = await browser.evalIn(targetId, "location.origin");
+      if (typeof origin === "string" && origin.startsWith("http")) {
+        await browser.browserCdp("Browser.grantPermissions", {
+          permissions: ["geolocation"],
+          origin,
+        }).catch(() => {});
+      }
+      await browser.cdp(targetId, "Emulation.setGeolocationOverride", {
+        latitude: args.latitude,
+        longitude: args.longitude,
+        accuracy: args.accuracy ?? 150,
+      });
+      return text({ geolocation: { latitude: args.latitude, longitude: args.longitude, accuracy: args.accuracy ?? 150 } });
+    }
+    case "session_set_network_condition": {
+      const targetId = browser.targetFor(args.tabId);
+      // Throughput values are bytes/second for CDP; the presets mirror the
+      // conditions web.dev and Chrome DevTools use for throttling profiles.
+      const PRESETS = {
+        offline: { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 },
+        "slow-3g": { offline: false, latency: 500, downloadThroughput: 50 * 1024, uploadThroughput: 50 * 1024 },
+        "fast-3g": { offline: false, latency: 150, downloadThroughput: 180 * 1024, uploadThroughput: 90 * 1024 },
+        "4g": { offline: false, latency: 170, downloadThroughput: 1.6 * 1024 * 1024 / 8, uploadThroughput: 750 * 1024 / 8 },
+        none: { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
+      };
+      const preset = PRESETS[args.profile ?? "none"];
+      if (!preset) throw new Error(`Unknown network profile "${args.profile}" — expected offline, slow-3g, fast-3g, 4g, or none`);
+      const params = { ...preset };
+      if (args.offline === true) params.offline = true;
+      if (typeof args.latencyMs === "number") params.latency = args.latencyMs;
+      if (typeof args.throughputKbps === "number") {
+        const bytes = (args.throughputKbps * 1024) / 8;
+        params.downloadThroughput = bytes;
+        params.uploadThroughput = bytes;
+      }
+      await browser.cdp(targetId, "Network.enable");
+      await browser.cdp(targetId, "Network.emulateNetworkConditions", params);
+      return text({ network: { profile: args.profile ?? "none", latency: params.latency, offline: params.offline } });
+    }
+    case "session_set_extra_headers": {
+      const targetId = browser.targetFor(args.tabId);
+      const REFUSED = new Set(["authorization", "proxy-authorization", "cookie", "host", "content-length", "connection"]);
+      const headers = {};
+      for (const [name, value] of Object.entries(args.headers ?? {})) {
+        if (REFUSED.has(name.toLowerCase())) {
+          throw new Error(`Header "${name}" cannot be injected — credentials and transport headers are refused`);
+        }
+        headers[name] = String(value);
+      }
+      await browser.cdp(targetId, "Network.enable");
+      await browser.cdp(targetId, "Network.setExtraHTTPHeaders", { headers });
+      return text({ headers: Object.keys(headers) });
+    }
+    case "session_clear_extra_headers": {
+      const targetId = browser.targetFor(args.tabId);
+      await browser.cdp(targetId, "Network.enable");
+      await browser.cdp(targetId, "Network.setExtraHTTPHeaders", { headers: {} });
+      return text({ headers: "cleared" });
+    }
+    case "session_emulate_media": {
+      const targetId = browser.targetFor(args.tabId);
+      const features = args.features ?? {};
+      const FEATURE_NAMES = new Set(["prefers-color-scheme", "prefers-reduced-motion", "color-gamut", "forced-colors"]);
+      const mapped = [];
+      for (const [name, value] of Object.entries(features)) {
+        if (name === "media") continue;
+        if (!FEATURE_NAMES.has(name)) {
+          throw new Error(`Unknown media feature "${name}" — expected one of ${[...FEATURE_NAMES].join(", ")}`);
+        }
+        mapped.push({ name, value: String(value) });
+      }
+      const params = { features: mapped };
+      if (typeof features.media === "string") params.media = features.media;
+      await browser.cdp(targetId, "Emulation.setEmulatedMedia", params);
+      return text({ media: params });
+    }
+    case "session_set_user_agent": {
+      const targetId = browser.targetFor(args.tabId);
+      if (!args.userAgent) {
+        await browser.cdp(targetId, "Emulation.setUserAgentOverride", {});
+        return text({ userAgent: "cleared" });
+      }
+      const params = { userAgent: args.userAgent };
+      if (args.acceptLanguage) params.acceptLanguage = args.acceptLanguage;
+      if (args.platform) params.platform = args.platform;
+      await browser.cdp(targetId, "Emulation.setUserAgentOverride", params);
+      return text({ userAgent: args.userAgent });
+    }
+    case "session_set_cookie": {
+      const targetId = browser.targetFor(args.tabId);
+      const origin = await browser.evalIn(targetId, "location.origin");
+      if (typeof origin !== "string" || !origin.startsWith("http")) {
+        throw new Error("session_set_cookie needs a page loaded over http(s)");
+      }
+      const params = {
+        name: args.name,
+        value: args.value,
+        path: args.path ?? "/",
+        secure: args.secure === true,
+        httpOnly: args.httpOnly === true,
+      };
+      if (args.domain) params.domain = args.domain;
+      else params.url = origin;
+      if (args.sameSite) params.sameSite = args.sameSite;
+      if (typeof args.expires === "number") params.expires = args.expires;
+      const result = await browser.cdp(targetId, "Network.setCookie", params);
+      if (result.success === false) throw new Error("CDP refused to set the cookie");
+      return text({ cookie: { name: args.name, domain: args.domain ?? new URL(origin).hostname, path: params.path } });
+    }
+    case "session_clear_cookies": {
+      if ((args.scope ?? "browser") === "browser") {
+        await browser.browserCdp("Network.clearBrowserCookies");
+        return text({ cookies: "cleared", scope: "browser" });
+      }
+      const targetId = browser.targetFor(args.tabId);
+      // Tab scope can only clear non-HttpOnly cookies for the current
+      // domain via document.cookie; HttpOnly entries need browser scope.
+      await browser.evalIn(targetId, `(() => {
+        for (const pair of document.cookie.split(";")) {
+          const name = pair.split("=")[0].trim();
+          if (name) document.cookie = name + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+        }
+        return document.cookie;
+      })()`, true);
+      return text({ cookies: "cleared", scope: "tab", note: "HttpOnly cookies require scope=browser" });
+    }
+    case "session_set_zoom": {
+      const targetId = browser.targetFor(args.tabId);
+      await browser.cdp(targetId, "Emulation.setPageScaleFactor", { pageScaleFactor: args.level });
+      return text({ zoom: args.level });
     }
     case "session_login":
       throw new Error(

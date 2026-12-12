@@ -423,7 +423,24 @@ export function startMcpServer({
    * Dropped tools still execute if called by name — they are just unlisted.
    */
   const MCP_TOOL_LIST_CEILING = 100;
-  const MCP_DROP_WHEN_OVER_CEILING = ["session_md_diff", "session_check_spelling"];
+  /**
+   * Lowest-value verbs dropped when the merged list would exceed the ceiling.
+   * `session_viewport_set` is a duplicate of `session_set_viewport` (the
+   * extension carries both spellings for its own reasons). The rest are
+   * single-purpose QA/diagnostic helpers with near-siblings — dropped tools
+   * still execute if called by name, they are just unlisted.
+   */
+  const MCP_DROP_WHEN_OVER_CEILING = [
+    "session_md_diff",
+    "session_check_spelling",
+    "session_viewport_set",
+    "session_timetravel_export",
+    "session_react_inspect",
+    "session_react_highlight",
+    "session_shadow_compare",
+    "session_visual_diff",
+    "session_screenshot_history",
+  ];
 
   async function listedTools() {
     const bridgeOnly = [findTool("session_install"), findTool("session_read_url")].filter(Boolean);
