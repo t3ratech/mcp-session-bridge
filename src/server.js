@@ -349,7 +349,10 @@ export function startMcpServer({
     sendJsonRpc({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
   }
 
-  const wsStarted = startExtensionWebSocket({
+  // Standalone mode never talks to the extension, so it must not hold one of the
+  // eight shared loopback ports: headless harness bridges were starving the
+  // interactive sessions that do need the extension.
+  const wsStarted = (mode === "standalone" ? Promise.resolve(null) : startExtensionWebSocket({
     env,
     basePort: wsBasePort,
     version: SERVER_VERSION,
@@ -360,7 +363,7 @@ export function startMcpServer({
     .catch((error) => {
       log(`mcp-session-bridge: WebSocket endpoint unavailable: ${error.message}`);
       return null;
-    });
+    }));
 
   function extensionConnected() {
     return (ws !== null && ws.isConnected()) || relay.isConnected();
