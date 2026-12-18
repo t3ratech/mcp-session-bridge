@@ -399,10 +399,12 @@ export async function startExtensionWebSocket({
    * ready connection whose page brands match it wins before the tab probe runs;
    * conns that cannot be identified, or none that match, fall through to the probe.
    *
-   * `browserName` is the per-call override a caller may pass (the `browser`
-   * argument on a session tool): it wins over the env preference for that call
-   * only, and an unmatched or unknown name falls back to the env preference,
-   * then to the ordinary first-with-tabs choice — a hint, never a refusal.
+   * `browserName` is the per-call choice a caller may pass (the `browser`
+   * argument on a session tool): it wins over the env preference for that call.
+   * It is a choice, not a hint: when no connected browser matches it the call is
+   * refused, naming the browsers that are connected, instead of quietly running
+   * in another browser (where the caller is signed into different accounts).
+   * The env preference stays a soft preference.
    */
   async function pickConn(browserName) {
     const wanted = browserName ? canonicalBrowserName(browserName) : null;
@@ -413,6 +415,20 @@ export async function startExtensionWebSocket({
     if (wanted) prefs.push(wanted);
     if (browserPref) prefs.push(...browserPref);
     const uniquePrefs = [...new Set(prefs)];
+    if (wanted) {
+      const seenNames = new Set();
+      for (const conn of ready) {
+        const names = await connBrowserNames(conn);
+        for (const name of names) seenNames.add(name);
+        if (names.has(wanted)) return conn;
+      }
+      const connected = [...seenNames].filter((name) => name !== "chromium");
+      throw new Error(
+        `${browserName} is not connected to this bridge (connected: ${connected.join(", ") || "none identified"}). ` +
+        `Open ${browserName} with the T3rnel extension enabled (a sleeping extension reconnects within a minute), ` +
+        "or call again with one of the connected browsers."
+      );
+    }
     if (uniquePrefs.length === 0) {
       if (preferred && ready.has(preferred)) return preferred;
     } else {

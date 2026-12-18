@@ -34,7 +34,7 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import { constants as osConstants } from "node:os";
 import { createFrameDecoder, encodeFrame } from "./framing.js";
-import { filterByProfiles, parseToolProfiles } from "./profiles.js";
+import { filterByProfiles, parseToolProfiles, toolProfile } from "./profiles.js";
 import { SESSION_TOOLS, STANDALONE_TOOLS, SUPPORTED_MCP_CLIENTS, findTool, toWireTool, validateArguments } from "./tools.js";
 import { resolveSocketPath } from "./relay.js";
 import { startExtensionWebSocket, preferredBrowserNames, canonicalBrowserName } from "./ws-server.js";
@@ -534,6 +534,22 @@ export function startMcpServer({
   const MCP_TOOL_LIST_CEILING = 100;
   const MCP_DROP_WHEN_OVER_CEILING = ["session_md_diff", "session_check_spelling"];
 
+  /**
+   * Dropping the two named verbs is not enough once an extension publishes more than 100 tools
+   * itself, so past them the cap unlists from the end of the list, never a core verb and never
+   * the bridge's own tools, until the list fits. The ceiling is the invariant; which tools go is
+   * the fallback.
+   */
+  function capToCeiling(merged) {
+    if (merged.length <= MCP_TOOL_LIST_CEILING) return merged;
+    const listed = merged.filter((t) => !MCP_DROP_WHEN_OVER_CEILING.includes(t.name));
+    const keep = (t) => toolProfile(t.name) === "core" || t.name === "session_install" || t.name === "session_read_url";
+    for (let i = listed.length - 1; i >= 0 && listed.length > MCP_TOOL_LIST_CEILING; i--) {
+      if (!keep(listed[i])) listed.splice(i, 1);
+    }
+    return listed;
+  }
+
   async function listedTools() {
     const bridgeOnly = [findTool("session_install"), findTool("session_read_url")].filter(Boolean);
     let tools;
@@ -551,10 +567,7 @@ export function startMcpServer({
     listedWithoutExtension = false;
     const names = new Set(tools.map((t) => t.name));
     const merged = [...tools, ...bridgeOnly.filter((t) => !names.has(t.name))];
-    const listed = merged.length > MCP_TOOL_LIST_CEILING
-      ? merged.filter((t) => !MCP_DROP_WHEN_OVER_CEILING.includes(t.name))
-      : merged;
-    return filterByProfiles(listed, listedProfiles).map(toWireTool);
+    return filterByProfiles(capToCeiling(merged), listedProfiles).map(toWireTool);
   }
 
   async function resolveTool(name) {

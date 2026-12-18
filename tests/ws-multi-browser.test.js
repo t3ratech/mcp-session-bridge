@@ -254,11 +254,14 @@ describe("a preferred browser is configured", () => {
     assert.strictEqual(await who(server), "answered by brave");
   });
 
-  it("falls back to the env preference when the per-call browser matches nothing", async () => {
-    const server = await start({ env: { T3RNEL_SESSION_BROWSER_NAME: "chrome" } });
-    await browser(server, "brave", () => text(TABS), BRAVE_BRANDS);
-    await browser(server, "chrome", () => text(TABS), CHROME_BRANDS);
-    assert.strictEqual(await who(server, "browser_navigate", { browser: "edge" }), "answered by chrome");
+  it("refuses a per-call browser that is not connected, naming the ones that are", async () => {
+    const server = await start({ env: { T3RNEL_SESSION_BROWSER_NAME: "brave" } });
+    const brave = await browser(server, "brave", () => text(TABS), BRAVE_BRANDS);
+    await assert.rejects(
+      who(server, "browser_navigate", { browser: "chrome" }),
+      (error) => /chrome is not connected/.test(error.message) && /connected: brave/.test(error.message)
+    );
+    assert.ok(!brave.seen.includes("browser_navigate"), "the call must not run in brave instead");
   });
 
   it("routes a per-call browser when no env preference is configured", async () => {

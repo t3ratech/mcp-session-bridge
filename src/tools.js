@@ -311,6 +311,47 @@ export const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "session_webmcp_list",
+    annotations: {
+      title: "List page WebMCP tools",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "List the WebMCP tools the current page exposes to agents through document.modelContext.getTools() — the structured interface a WebMCP-enabled site offers instead of DOM scraping. Returns {supported, tools:[{name,description,inputSchema}]}; supported:false means this browser or page has no WebMCP, so fall back to session_snapshot plus click/fill actuation. Works in both extension and standalone mode.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tabId: { type: "integer", description: "Tab to inspect; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "session_webmcp_call",
+    annotations: {
+      title: "Call a page WebMCP tool",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    description:
+      "Invoke a WebMCP tool the page registered with document.modelContext.registerTool. Run session_webmcp_list first to discover names and input schemas, then pass arguments matching that schema. The page decides what the tool does — it can submit forms, spend money or delete data — so treat it with the same care as session_evaluate. Works in both extension and standalone mode.",
+    inputSchema: {
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string", description: "Name of the WebMCP tool as listed by session_webmcp_list" },
+        arguments: { type: "object", description: "Arguments object matching the tool's inputSchema; omit or pass {} when the tool takes none" },
+        tabId: { type: "integer", description: "Tab to act on; uses the active tab when omitted" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "session_screenshot",
     annotations: {
       title: "Capture the viewport",
@@ -527,11 +568,24 @@ export const STANDALONE_TOOLS = TOOL_DEFINITIONS.filter((tool) => !tool.requires
  * field on the wire that no client asked for and none can interpret, so it is stripped
  * here rather than being kept out of the registry, where it earns its place.
  */
+/**
+ * The per-call browser choice, published on every tool. The bridge lifts it out
+ * before validating a call (it routes the call and never reaches the extension),
+ * but every schema is additionalProperties:false, so a host that validates
+ * against the published schema refused it until it was listed here.
+ */
+export const BROWSER_ARGUMENT = {
+  type: "string",
+  description:
+    "Which connected browser serves this call when more than one carries the T3rnel extension: chrome, brave, edge, chromium, opera. Refused, naming the connected browsers, when that browser is not connected. Omit to use the bridge's preference.",
+};
+
 export function toWireTool({ requiresExtension, ...tool }) {
   // `requireOneOf` is enforced here, never published: a top-level `anyOf` in an input
   // schema is refused outright by some MCP hosts, and an unknown keyword is noise to all.
   const { requireOneOf, ...inputSchema } = tool.inputSchema;
-  return { ...tool, inputSchema };
+  const properties = { ...(inputSchema.properties ?? {}), browser: BROWSER_ARGUMENT };
+  return { ...tool, inputSchema: { ...inputSchema, properties } };
 }
 export const EXTENSION_ONLY_TOOLS = TOOL_DEFINITIONS.filter((tool) => tool.requiresExtension);
 
