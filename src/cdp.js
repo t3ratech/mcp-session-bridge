@@ -503,6 +503,10 @@ export class StandaloneBrowser {
     this.sessions.set(targetId, session);
     await this.cdp(targetId, "Page.enable");
     await this.cdp(targetId, "Runtime.enable");
+    // Pages act as focused although their window is not the active one: without it, focus
+    // events never fire in a background window and apps that rely on them ignore typing.
+    // A browser too old to know the command still works as before.
+    await this.cdp(targetId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
     return session;
   }
 

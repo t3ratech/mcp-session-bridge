@@ -163,6 +163,23 @@ describe("starting the browser", () => {
 });
 
 describe("the CDP plumbing", () => {
+  it("makes each tab act as focused, and carries on with a browser that cannot", async () => {
+    for (const refuses of [false, true]) {
+      const seen = [];
+      const cdp = await fakeCdp({
+        onCommand: (m) => {
+          if (m.method !== "Emulation.setFocusEmulationEnabled") return {};
+          seen.push(m.params);
+          return refuses ? { error: { message: "method not found" } } : {};
+        },
+      });
+      cleanups.push(() => cdp.close());
+      const b = await started(cdp);
+      await b.session("T1");
+      assert.deepEqual(seen, [{ enabled: true }]);
+    }
+  });
+
   it("names HTTP failures and non-JSON answers", async () => {
     const cdp = await fakeCdp({ http404: new Set(["/json/nope"]), nonJson: new Set(["/json/html"]) });
     cleanups.push(() => cdp.close());
