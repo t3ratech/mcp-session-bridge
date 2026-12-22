@@ -40,8 +40,9 @@ describe("the MCPB manifest describes the server that is actually shipped", () =
     // A manifest naming a tool the server does not have is the drift a store delists for.
     assert.deepEqual(
       manifest.tools.map((t) => t.name).sort(),
-      TOOL_DEFINITIONS.map((t) => t.name).sort(),
+      STANDALONE_TOOLS.map((t) => t.name).sort(),
     );
+    assert.equal(manifest.tools_generated, true, "the extension's tools appear at runtime, and the manifest must say so");
     for (const tool of manifest.tools) {
       assert.ok(tool.description.length > 20, `${tool.name} has no description a client could choose it by`);
     }
@@ -175,9 +176,10 @@ describe("the bundle starts on a machine that has nothing else installed", () =>
 
       const listed = replies.find((r) => r.id === 2);
       assert.ok(listed, "the extracted bundle never answered tools/list");
-      assert.equal(
-        listed.result.tools.length, TOOL_DEFINITIONS.length,
-        "a fresh install serves a different number of tools than the manifest advertises",
+      const shipped = JSON.parse(readFileSync(join(where, "manifest.json"), "utf8"));
+      assert.deepEqual(
+        listed.result.tools.map((t) => t.name).sort(), shipped.tools.map((t) => t.name).sort(),
+        "a fresh install serves different tools than the manifest advertises",
       );
     } finally {
       rmSync(where, { recursive: true, force: true });

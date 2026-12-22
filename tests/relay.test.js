@@ -408,16 +408,36 @@ describe("the host as Chrome spawns it", () => {
     }
   }
 
+  /**
+   * One decoder per host, with a queue. A decoder per call lost a frame whenever the host
+   * wrote two in one chunk: the first call decoded both and the second waited forever.
+   */
+  const nativeInboxes = new WeakMap();
+
+  function nativeInbox(hostProc) {
+    let inbox = nativeInboxes.get(hostProc);
+    if (!inbox) {
+      inbox = { messages: [], waiters: [] };
+      const decoder = createFrameDecoder((message) => {
+        const waiter = inbox.waiters.shift();
+        if (waiter) waiter(message);
+        else inbox.messages.push(message);
+      });
+      hostProc.stdout.on("data", (chunk) => decoder.push(chunk));
+      nativeInboxes.set(hostProc, inbox);
+    }
+    return inbox;
+  }
+
   function nextNativeMessage(hostProc, timeoutMs = 5000) {
+    const inbox = nativeInbox(hostProc);
+    if (inbox.messages.length > 0) return Promise.resolve(inbox.messages.shift());
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Timeout waiting for native message")), timeoutMs);
-      const decoder = createFrameDecoder((message) => {
+      inbox.waiters.push((message) => {
         clearTimeout(timer);
-        hostProc.stdout.off("data", onData);
         resolve(message);
       });
-      const onData = (chunk) => decoder.push(chunk);
-      hostProc.stdout.on("data", onData);
     });
   }
 

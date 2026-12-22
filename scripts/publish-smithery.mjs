@@ -65,7 +65,6 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const { buildManifest } = await import(join(here, "build-mcpb.mjs"));
   const manifest = buildManifest();
-  const { TOOL_DEFINITIONS } = await import(join(root, "src", "tools.js"));
 
   const bundlePath = join(root, "build", `${manifest.name}-${manifest.version}.mcpb`);
   if (!existsSync(bundlePath)) {
@@ -86,11 +85,7 @@ async function main() {
       },
       // The card carries the full input schemas so a client can call a tool without
       // installing the bundle first to find out what it takes.
-      tools: TOOL_DEFINITIONS.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      })),
+      tools: manifest.tools,
     },
   };
 

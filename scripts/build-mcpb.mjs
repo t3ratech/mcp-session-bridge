@@ -161,20 +161,21 @@ export function buildManifest() {
       },
     },
     /**
-     * Derived from the same list the server answers `tools/list` with, so the two cannot
-     * drift — and carrying each tool's full `inputSchema`, not just its name.
+     * The list a fresh install answers `tools/list` with, so the two cannot drift. Tools
+     * that need the extension appear once it connects, which is what `tools_generated`
+     * declares. Each entry carries the tool's full `inputSchema`, not just its name.
      *
      * MCPB's own spec shows only name and description here, so the first bundle carried
      * only those. Smithery builds its server card from this array and rejected the
      * release with one "expected object, received undefined" per tool: a client reading
      * the card has to know what a tool takes before deciding to install anything.
      */
-    tools: TOOL_DEFINITIONS.map((tool) => ({
+    tools: STANDALONE_TOOLS.map((tool) => ({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
     })),
-    tools_generated: false,
+    tools_generated: true,
     user_config: {
       session_mode: {
         type: "string",
