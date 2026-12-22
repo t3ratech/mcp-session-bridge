@@ -225,7 +225,12 @@ describe("standalone tools", () => {
     const tabs = JSON.parse((await executeStandaloneTool(b, "session_list_tabs")).content[0].text);
     assert.deepEqual(tabs, [{ id: 1, title: "One", url: "https://one.test/" }]);
     assert.match((await executeStandaloneTool(b, "session_navigate", { url: "https://two.test/" })).content[0].text, /navigated/);
-    assert.match((await executeStandaloneTool(b, "session_navigate", { url: "https://three.test/", newTab: true })).content[0].text, /"newTab":true/);
+    const opened = JSON.parse((await executeStandaloneTool(b, "session_navigate", { url: "https://three.test/", newTab: true })).content[0].text);
+    assert.equal(opened.newTab, true);
+    // The new tab's id comes back, and it is the id session_list_tabs reports for that tab.
+    assert.equal(typeof opened.tab.id, "number");
+    const after = JSON.parse((await executeStandaloneTool(b, "session_list_tabs")).content[0].text);
+    assert.ok(after.some((t) => t.id === opened.tab.id), "returned tab id is a live tab id");
   });
 
   it("select, press, type with and without a target, screenshot as png and clamped jpeg", async () => {

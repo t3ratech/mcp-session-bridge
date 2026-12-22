@@ -799,11 +799,24 @@ export const STANDALONE_TOOLS = TOOL_DEFINITIONS.filter((tool) => !tool.requires
  * field on the wire that no client asked for and none can interpret, so it is stripped
  * here rather than being kept out of the registry, where it earns its place.
  */
+/**
+ * The per-call browser choice, published on every tool. The bridge lifts it out
+ * before validating a call (it routes the call and never reaches the extension),
+ * but every schema is additionalProperties:false, so a host that validates
+ * against the published schema refused it until it was listed here.
+ */
+export const BROWSER_ARGUMENT = {
+  type: "string",
+  description:
+    "Which connected browser serves this call when more than one carries the T3rnel extension: chrome, brave, edge, chromium, opera. Refused, naming the connected browsers, when that browser is not connected. Omit to use the bridge's preference.",
+};
+
 export function toWireTool({ requiresExtension, ...tool }) {
   // `requireOneOf` is enforced here, never published: a top-level `anyOf` in an input
   // schema is refused outright by some MCP hosts, and an unknown keyword is noise to all.
   const { requireOneOf, ...inputSchema } = tool.inputSchema;
-  return { ...tool, inputSchema };
+  const properties = { ...(inputSchema.properties ?? {}), browser: BROWSER_ARGUMENT };
+  return { ...tool, inputSchema: { ...inputSchema, properties } };
 }
 export const EXTENSION_ONLY_TOOLS = TOOL_DEFINITIONS.filter((tool) => tool.requiresExtension);
 

@@ -148,11 +148,28 @@ Add the same server block to the client's MCP settings (`~/.cursor/mcp.json`, `~
 |---|---|---|---|
 | `T3RNEL_SESSION_MODE` | no | `auto`, `extension` or `standalone` | `auto` |
 | `T3RNEL_SESSION_SOCKET` | no | Override the relay socket path | `~/.t3rnel/session-bridge/bridge.sock` |
-| `T3RNEL_SESSION_BROWSER` | no | Browser binary for standalone mode | first known Chrome/Chromium/Brave/Edge path |
+| `T3RNEL_SESSION_BROWSER` | no | Browser binary for standalone mode; its basename also names the preferred extension browser | first known Chrome/Chromium/Brave/Edge path |
+| `T3RNEL_SESSION_BROWSER_NAME` | no | Preferred extension browser by name (`chrome`, `brave`, `edge`, …); overrides the name read from `T3RNEL_SESSION_BROWSER` | unset |
+| `T3RNEL_SESSION_WAIT_FOR_WS_MS` | no | ms a call waits for the dial-out WebSocket before using the relay socket | 0 (relay immediately) |
+| `T3RNEL_SESSION_LAUNCH_GRACE_MS` | no | ms to keep waiting after the bridge launches `T3RNEL_SESSION_BROWSER` because the wanted browser never connected | 30000 |
 | `T3RNEL_SESSION_PROFILE` | no | Profile directory for standalone mode | `~/.t3rnel/session-bridge/browser-profile` |
 | `T3RNEL_SESSION_HEADLESS` | no | `1` to run standalone headless | unset (headful) |
 | `T3RNEL_SESSION_TIMEOUT_MS` | no | Tool call timeout | 30000 |
 | `LICENSE_PUBLIC_KEY_SPKI_B64` | no | Overrides the embedded Ed25519 public key in the server (testing) | embedded default |
+
+### Choosing which browser serves a call
+
+Any `session_*` tool accepts an optional `browser` argument (`"chrome"`, `"brave"`,
+`"edge"`, …) — a routing hint the bridge consumes and never forwards to the
+extension. Resolution order: the per-call `browser`, then
+`T3RNEL_SESSION_BROWSER_NAME` / the basename of `T3RNEL_SESSION_BROWSER`, then
+whichever connected browser reports tabs first. The legacy relay socket cannot
+honour a preference (it has exactly one owner — whichever browser spawned the
+native host), so callers that need a specific browser should also set
+`T3RNEL_SESSION_WAIT_FOR_WS_MS`; if the wanted browser still has not connected
+after that budget and `T3RNEL_SESSION_BROWSER` names a real binary, the bridge
+launches it and waits `T3RNEL_SESSION_LAUNCH_GRACE_MS` more for its extension
+to dial in.
 
 ## Troubleshooting
 

@@ -152,7 +152,7 @@ Add the bridge to any MCP client as a stdio server:
 }
 ```
 
-That alone gives you the 15 standalone tools against a dedicated automation browser —
+That alone gives you the 17 standalone tools against a dedicated automation browser —
 free, no extension, no account. If the task is a public page, stop here.
 
 ### Adding the signed-in half

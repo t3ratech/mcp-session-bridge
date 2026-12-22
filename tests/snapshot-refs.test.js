@@ -12,6 +12,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { createInterface } from "node:readline";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -171,5 +172,64 @@ describe("a dropdown can be chosen in standalone mode, not only through the exte
     assert.match(cdp, /no option matched/, "a failed match does not say what the options were");
     // And it must refuse a non-select rather than appear to succeed.
     assert.match(cdp, /is not a <select>/, "the standalone path does not refuse a non-select target");
+  });
+});
+
+describe("the standalone snapshot names a field and never repeats its password", () => {
+  /** Just enough of an element for the in-page script to describe it. */
+  const element = (tag, { attrs = {}, ...props } = {}) => ({
+    tagName: tag.toUpperCase(),
+    innerText: "",
+    value: "",
+    ...props,
+    getAttribute: (name) => attrs[name] ?? null,
+    setAttribute: () => {},
+    getBoundingClientRect: () => ({ width: 10, height: 10 }),
+  });
+
+  const snapshot = async (...elements) => {
+    const { SNAPSHOT_JS } = await import(join(root, "src", "cdp.js"));
+    const document = { title: "t", querySelectorAll: (s) => (s.startsWith("[data-") ? [] : elements), getElementById: () => null };
+    return runInNewContext(SNAPSHOT_JS, { document, location: { href: "https://t.example/" } }).elements;
+  };
+
+  test("a <label> names its input, and the placeholder is reported", async () => {
+    const [field] = await snapshot(
+      element("input", { type: "search", placeholder: "e.g. solar", labels: [{ textContent: " Search " }] }),
+    );
+    assert.equal(field.label, "Search");
+    assert.equal(field.placeholder, "e.g. solar");
+    assert.equal(field.inputType, "search");
+  });
+
+  test("controls that are only a role are listed: chips, checkboxes, tabs, switches", async () => {
+    const { SNAPSHOT_JS } = await import(join(root, "src", "cdp.js"));
+    let asked = "";
+    const document = { title: "t", querySelectorAll: (s) => (s.startsWith("[data-") ? [] : ((asked = s), [])), getElementById: () => null };
+    runInNewContext(SNAPSHOT_JS, { document, location: { href: "https://t.example/" } });
+    for (const role of ["checkbox", "radio", "switch", "tab", "menuitem", "option", "combobox"]) {
+      assert.ok(asked.includes(`[role='${role}']`), `${role} is missing from ${asked}`);
+    }
+  });
+
+  // Without this a flyout that opened looked like a link that did nothing.
+  test("a control's state is reported: open menus, ticked boxes, disabled buttons", async () => {
+    const [menu, box, off, plain] = await snapshot(
+      element("a", { attrs: { "aria-expanded": "true", "aria-haspopup": "true" } }),
+      element("input", { type: "checkbox", checked: false }),
+      element("button", { attrs: { "aria-disabled": "true" } }),
+      element("a", {}),
+    );
+    assert.equal(menu.state, "expanded, opens a menu");
+    assert.equal(box.state, "unchecked");
+    assert.equal(off.state, "disabled");
+    assert.equal(off.disabled, true);
+    assert.equal(plain.state, undefined);
+  });
+
+  test("a password's value appears nowhere", async () => {
+    const [field] = await snapshot(element("input", { type: "password", value: "hunter2-secret", attrs: { "aria-label": "Password" } }));
+    assert.ok(!JSON.stringify(field).includes("hunter2-secret"), JSON.stringify(field));
+    assert.equal(field.label, "Password");
   });
 });

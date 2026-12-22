@@ -130,9 +130,17 @@ const KEY_DEFINITIONS = {
   Space: { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " },
 };
 
-const SNAPSHOT_JS = `(() => {
+export const SNAPSHOT_JS = `(() => {
   document.querySelectorAll("[data-t3rnel-ref]").forEach((el) => el.removeAttribute("data-t3rnel-ref"));
-  const interactive = document.querySelectorAll("a, button, input, select, textarea, [role='button'], [role='link'], [onclick]");
+  const flat = (s) => (s || "").replace(/\\s+/g, " ").trim().slice(0, 120);
+  // The accessible name: aria-label, aria-labelledby, <label>, then title.
+  const labelOf = (el) =>
+    flat(el.getAttribute("aria-label")) ||
+    flat((el.getAttribute("aria-labelledby") || "").split(" ").map((id) => (id && document.getElementById(id)?.textContent) || "").join(" ")) ||
+    flat(Array.from(el.labels || []).map((l) => l.textContent).join(" ")) ||
+    flat(el.getAttribute("title"));
+  // Custom widgets (and every Flutter chip, checkbox, tab and switch) are only a role.
+  const interactive = document.querySelectorAll("a, button, input, select, textarea, [role='button'], [role='link'], [role='checkbox'], [role='radio'], [role='switch'], [role='tab'], [role='menuitem'], [role='option'], [role='combobox'], [onclick]");
   const elements = [];
   let n = 0;
   for (const el of interactive) {
@@ -140,7 +148,26 @@ const SNAPSHOT_JS = `(() => {
     if (rect.width === 0 || rect.height === 0) continue;
     const ref = "e" + (++n);
     el.setAttribute("data-t3rnel-ref", ref);
-    elements.push({ ref: "@" + ref, tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || el.getAttribute("aria-label") || "").slice(0, 120) });
+    const tag = el.tagName.toLowerCase();
+    // A typed password must never leave the page inside a snapshot.
+    const value = el.type === "password" ? "" : el.value;
+    const item = { ref: "@" + ref, tag, text: (el.innerText || value || el.getAttribute("aria-label") || "").slice(0, 120), label: labelOf(el) };
+    if (tag === "input" || tag === "textarea") Object.assign(item, { inputType: el.type, placeholder: el.placeholder || "" });
+    // State, so a click that only opened a menu or ticked a box does not look like nothing.
+    const state = [];
+    const expanded = el.getAttribute("aria-expanded");
+    if (expanded) state.push(expanded === "true" ? "expanded" : "collapsed");
+    const popup = el.getAttribute("aria-haspopup");
+    if (popup && popup !== "false") state.push("opens a menu");
+    if (["checkbox", "radio"].includes(el.type) || ["checkbox", "radio", "switch"].includes(el.getAttribute("role"))) {
+      state.push(el.checked || el.getAttribute("aria-checked") === "true" ? "checked" : "unchecked");
+    }
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") {
+      state.push("disabled");
+      item.disabled = true;
+    }
+    if (state.length) item.state = state.join(", ");
+    elements.push(item);
     if (n >= 200) break;
   }
   return { url: location.href, title: document.title, elements };
@@ -589,8 +616,11 @@ export async function executeStandaloneTool(browser, name, args = {}) {
     case "session_navigate": {
       if (args.newTab) {
         const target = await browser.httpJson(`/json/new?${encodeURIComponent(args.url)}`, "PUT");
-        browser.tabIds.set(browser.nextTabId++, target.id);
-        return text({ navigated: args.url, newTab: true });
+        const tabId = browser.nextTabId++;
+        browser.tabIds.set(tabId, target.id);
+        // The id is the point of opening a tab: every later call names it. Callers written
+        // against the extension read `tab.id` and got nothing here ("returned no tab id").
+        return text({ navigated: args.url, newTab: true, tab: { id: tabId } });
       }
       const targetId = browser.targetFor(args.tabId);
       await browser.cdp(targetId, "Page.navigate", { url: args.url });

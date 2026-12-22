@@ -108,6 +108,30 @@ describe("the tool list never exceeds the 100-tool ceiling clients enforce", () 
     assert.ok(names.includes("session_fixture_000"), "the extension's other tools are missing");
   });
 
+  test("an extension publishing more than 100 tools itself still yields at most 100, core verbs kept", async () => {
+    const core = ["browser_navigate", "browser_click", "browser_snapshot"].map((name) => ({
+      name, description: "fixture", inputSchema: { type: "object", properties: {} },
+    }));
+    await connectExtension([...core, ...extensionTools(107)]);
+    const names = (await call("tools/list")).result.tools.map((t) => t.name);
+    assert.equal(names.length, 100, `tools/list has ${names.length} entries; clients refuse more than 100`);
+    for (const kept of ["session_install", "session_read_url", "session_navigate", "session_click", "session_snapshot", "session_fixture_000"]) {
+      assert.ok(names.includes(kept), `${kept} was unlisted`);
+    }
+    assert.ok(!names.includes("session_fixture_104"), "the cap unlisted from the front instead of the end");
+  });
+
+  test("T3rnel Browser 1.5.0 (107 tools) loses exactly the named helpers and lists exactly 100", async () => {
+    const helpers = ["md_diff", "check_spelling", "viewport_set", "timetravel_export", "react_inspect", "react_highlight",
+      "shadow_compare", "visual_diff", "screenshot_history"];
+    const fixtures = extensionTools(100).slice(0, 98);
+    await connectExtension([...fixtures, ...helpers.map((h) => ({ ...fixtures[0], name: `browser_${h}` }))]);
+    const names = (await call("tools/list")).result.tools.map((t) => t.name);
+    assert.equal(names.length, 100);
+    assert.deepEqual(names.filter((n) => helpers.includes(n.replace("session_", ""))), [], "a named helper stayed listed");
+    assert.equal(names.filter((n) => n.startsWith("session_fixture_")).length, 98, "a tool outside the named helpers was unlisted");
+  });
+
   test("an extension under the ceiling (1.3.0 publishes 94) loses nothing", async () => {
     await connectExtension(extensionTools(94));
     const names = (await call("tools/list")).result.tools.map((t) => t.name);

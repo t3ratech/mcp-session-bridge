@@ -104,6 +104,11 @@ describe("tools/call without an extension", () => {
     assert.match((await h.rpc(4, "tools/call", { name: "session_click", arguments: {} })).error.message, /selector|ref/);
   });
 
+  it("standalone mode binds no extension WebSocket port", async () => {
+    const h = server({ mode: "standalone" });
+    assert.equal(await h.s.wsStarted, null);
+  });
+
   it("standalone mode runs a standalone tool on the standalone browser", async () => {
     const fake = { profileDir: "/p", ensureStarted: async () => {}, syncTabs: async () => [], httpJson: async () => ({ Browser: "Fake/1" }), close: async () => {} };
     const h = server({ mode: "standalone", standalone: fake });
@@ -291,7 +296,7 @@ describe("with an extension connected", () => {
 
 describe("the WebSocket endpoint cannot bind", () => {
   it("logs why and keeps serving over the legacy relay path", async () => {
-    const h = server({ mode: "standalone", extra: { wsBasePort: 70_000 } });
+    const h = server({ mode: "extension", extra: { wsBasePort: 70_000 } });
     assert.equal(await h.s.wsStarted, null);
     assert.ok(h.logs.join("").includes("WebSocket endpoint unavailable"));
     assert.deepEqual((await h.rpc("p", "ping")).result, {});
