@@ -20,7 +20,7 @@ The bridge itself is free, and this package enforces no licence of its own.
 
 Extension mode reaches the buyer's real authenticated session through the T3rnel Browser
 extension, and the Pro tools it exposes are gated by that extension's own Pro tier —
-a one-time payment that covers up to five signed-in browsers, priced by WavePay and shown in the extension. Standalone mode is free and needs neither the extension nor a
+one plan that covers up to five signed-in browsers, at the price the extension shows. Standalone mode is free and needs neither the extension nor a
 licence. There is no separate subscription for this package, and nothing here checks for
 one; earlier drafts of this file advertised $9/mo and $39/mo tiers that were never
 implemented, never enforced and never purchasable.
@@ -93,7 +93,7 @@ Add it to your MCP client with command `npx` and args `-y @t3ratech/mcp-session-
 
 ### Is it free?
 
-Yes. The bridge is free and this package enforces no licence of its own. Extension mode exposes the T3rnel Browser extension's tools, and the browser-control tools (navigation, reading, clicking, typing, screenshots, network and console capture, uploads) need no account and are never limited. The extension's own tools need a signed-in extension account: a free account gets three uses a month of the free ones, and the Pro tools are gated by that extension's own one-time Pro tier. Standalone mode is free and needs neither the extension nor a licence.
+Yes. The bridge is free and this package enforces no licence of its own. Extension mode exposes the T3rnel Browser extension's tools, and the browser-control tools (navigation, reading, clicking, typing, screenshots, network and console capture, uploads) need no account and are never limited. The extension's own tools need a signed-in extension account: a free account gets three uses a month of the free ones, and the Pro tools are gated by that extension's own Pro plan. Standalone mode is free and needs neither the extension nor a licence.
 
 ### Does it work without the extension?
 

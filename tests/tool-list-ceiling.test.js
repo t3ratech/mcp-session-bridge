@@ -15,6 +15,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STANDALONE_TOOLS } from "../src/tools.js";
 import { connectWebSocket } from "../src/ws.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -96,6 +97,11 @@ describe("the tool list never exceeds the 100-tool ceiling clients enforce", () 
     extension?.close();
     proc?.kill("SIGTERM");
     if (home) rmSync(home, { recursive: true, force: true });
+  });
+
+  test("without an extension the list is exactly the tools that run without one", async () => {
+    const names = (await call("tools/list")).result.tools.map((t) => t.name);
+    assert.deepEqual(names, STANDALONE_TOOLS.map((t) => t.name), "a tool that can only refuse was advertised");
   });
 
   test("an extension publishing 100 tools (1.2.0) still yields an installable list of at most 100", async () => {

@@ -197,5 +197,5 @@ to dial in.
 
 - The bridge is free. Standalone mode needs no licence and no extension.
 - Extension mode needs the T3rnel Browser extension; its Pro tools are gated by that
-  extension's Pro tier (one-time, three devices; the extension shows the current WavePay price). There is no separate subscription
+  extension's Pro tier (up to five signed-in browsers; the extension shows the current price). There is no separate subscription
   for this package.

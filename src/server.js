@@ -35,7 +35,7 @@ import net from "node:net";
 import { constants as osConstants } from "node:os";
 import { createFrameDecoder, encodeFrame } from "./framing.js";
 import { filterByProfiles, parseToolProfiles, toolProfile } from "./profiles.js";
-import { SESSION_TOOLS, STANDALONE_TOOLS, SUPPORTED_MCP_CLIENTS, findTool, toWireTool, validateArguments } from "./tools.js";
+import { STANDALONE_TOOLS, SUPPORTED_MCP_CLIENTS, findTool, toWireTool, validateArguments } from "./tools.js";
 import { resolveSocketPath } from "./relay.js";
 import { startExtensionWebSocket, preferredBrowserNames, canonicalBrowserName } from "./ws-server.js";
 import { defaultHostPath, installHosts, uninstallHosts, printInstallSummary } from "./install.js";
@@ -577,7 +577,8 @@ export function startMcpServer({
     if (!tools) {
       // Only "auto" can gain the extension's tools later; "standalone" never will.
       listedWithoutExtension = mode === "auto";
-      return filterByProfiles(SESSION_TOOLS, listedProfiles).map(toWireTool);
+      // The extension-only tools are refused without it, so they are listed once it connects.
+      return filterByProfiles(STANDALONE_TOOLS, listedProfiles).map(toWireTool);
     }
     listedWithoutExtension = false;
     const names = new Set(tools.map((t) => t.name));

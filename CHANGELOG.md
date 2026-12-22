@@ -2,21 +2,23 @@
 
 All notable changes to the bridge. Newest first.
 
-## Unreleased
+## 1.5.0 — 2026-12-22
 
 ### Added
-- **`session_webmcp_list` and `session_webmcp_call`**: WebMCP consumer tools. `session_webmcp_list` returns the tools a page registers through `document.modelContext.getTools()`; `session_webmcp_call` invokes one by name with an arguments object. Both run in the page's own context and work in extension and standalone mode — on a WebMCP-enabled site the agent drives the intended structured interface instead of DOM actuation. The matching `browser_webmcp_list`/`browser_webmcp_call` tools ship in T3rnel Browser 1.4.2's successor.
+- **`session_webmcp_list` and `session_webmcp_call`**: WebMCP consumer tools. `session_webmcp_list` returns the tools a page registers through `document.modelContext.getTools()`; `session_webmcp_call` invokes one by name with an arguments object. Both run in the page's own context and work in extension and standalone mode — on a WebMCP-enabled site the agent drives the intended structured interface instead of DOM actuation. The matching `browser_webmcp_list`/`browser_webmcp_call` tools ship in T3rnel Browser 1.5.0.
 - **Tool profiles.** `T3RNEL_SESSION_TOOLS=core,network` or `--tools core,network` lists only those groups of tools (`core`, `network`, `design`, `test`, `vault`, `page`; `core` is always included, `all` is the default). The full list is about 15,000 tokens of every session; `core` is 24 tools. A tool that is not listed can still be called by name, and an unknown profile, `all` mixed with others, or `--tools` with no value stops the bridge at startup.
-- **`session_read_url`**: a public page as Markdown without opening a tab. Asks for `text/markdown` first and converts HTML otherwise; `outline`, `filter` and `llmsTxt` narrow it. Refuses non-http(s), credentials in the URL and any non-public address (checked at connect time and on every redirect). Answered by the bridge in every mode, so 15 tools standalone, 99 with the extension.
+- **`session_read_url`**: a public page as Markdown without opening a tab. Asks for `text/markdown` first and converts HTML otherwise; `outline`, `filter` and `llmsTxt` narrow it. Refuses non-http(s), credentials in the URL and any non-public address (checked at connect time and on every redirect). Answered by the bridge in every mode, with or without the extension.
 - **`browser` on every tool.** When more than one browser carries the extension, `"browser": "chrome"` (or `brave`, `edge`, `chromium`, `opera`) picks the one that serves that call. Every tool now publishes the argument in its schema, so clients that validate against `additionalProperties: false` accept it. A browser that is not connected is refused with the names of the ones that are, instead of quietly running in another browser; omitting it keeps the bridge's preference (`T3RNEL_SESSION_BROWSER_NAME`) as before.
 - **`format` on `session_snapshot`** (`compact` or `json`), passed to the extension.
 
 ### Changed
+- **27 tools without the extension, up from 14.** Standalone mode gained `session_read_url`, the two WebMCP tools, and control of viewport, location, network conditions, request headers, media, user agent, cookies and zoom.
 - **Compact snapshot refs.** The extension's default snapshot is now one line per element rather than structured JSON; the bridge reads the `@eN` refs from it, and hands the ref to the extension as the selector.
 - Tool results that are objects are serialised without indentation (standalone mode).
 
 ### Fixed
-- **The 100-tool ceiling holds for any extension.** The bridge unlisted only `session_md_diff` and `session_check_spelling` when the merged list passed 100, so an extension publishing more than 102 tools still produced a list Google Antigravity refuses to install. Past those two it now unlists from the end of the list, never a core verb and never `session_install` or `session_read_url`, until the list fits. Unlisted tools still run when called by name.
+- **Only runnable tools are listed without the extension.** The eight tools that need the extension (recording, vault sign-in, closing a tab) were advertised in standalone mode and then refused. They are now listed once the extension connects, which the bridge already announces.
+- **The 100-tool ceiling holds for any extension.** The bridge unlisted only `session_md_diff` and `session_check_spelling` when the merged list passed 100, so an extension publishing more than 102 tools still produced a list Google Antigravity refuses to install. It now unlists only as many tools as it must, in a fixed order: nine named helpers first, then from the end of the list, never a core verb and never `session_install` or `session_read_url`. With T3rnel Browser 1.5.0 the merged 109 tools list as exactly 100. Unlisted tools still run when called by name.
 
 ## 1.4.1 — 2026-11-07
 
