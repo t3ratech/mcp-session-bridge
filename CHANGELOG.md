@@ -2,6 +2,12 @@
 
 All notable changes to the bridge. Newest first.
 
+## 1.5.1 — 2026-12-24
+
+### Changed
+- Released together with T3rnel Browser 1.5.1, so both carry the same version. The bridge behaves exactly as 1.5.0 does.
+- The README says what a paid extension plan costs and covers.
+
 ## 1.5.0 — 2026-12-22
 
 ### Added

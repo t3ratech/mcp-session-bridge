@@ -20,7 +20,8 @@ The bridge itself is free, and this package enforces no licence of its own.
 
 Extension mode reaches the buyer's real authenticated session through the T3rnel Browser
 extension, and the Pro tools it exposes are gated by that extension's own Pro tier —
-one plan that covers up to five signed-in browsers, at the price the extension shows. Standalone mode is free and needs neither the extension nor a
+$29.99 a month (our price list calls it Basic), on up to five signed-in browsers. The same
+plan unlocks Basic in T3rnel Power Testing and T3rnel Connectors on the same account. Standalone mode is free and needs neither the extension nor a
 licence. There is no separate subscription for this package, and nothing here checks for
 one; earlier drafts of this file advertised $9/mo and $39/mo tiers that were never
 implemented, never enforced and never purchasable.
