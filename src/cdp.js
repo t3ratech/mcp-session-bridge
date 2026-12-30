@@ -133,11 +133,17 @@ const KEY_DEFINITIONS = {
 export const SNAPSHOT_JS = `(() => {
   document.querySelectorAll("[data-t3rnel-ref]").forEach((el) => el.removeAttribute("data-t3rnel-ref"));
   const flat = (s) => (s || "").replace(/\\s+/g, " ").trim().slice(0, 120);
-  // The accessible name: aria-label, aria-labelledby, <label>, then title.
+  // What a picture inside a link or button says: the first image alt, label or SVG title.
+  const pictureOf = (el) =>
+    Array.from(el.querySelectorAll?.("img[alt], [aria-label], svg > title") || [])
+      .map((p) => flat(p.getAttribute("alt") || p.getAttribute("aria-label") || p.textContent))
+      .find(Boolean) || "";
+  // The accessible name: aria-label, aria-labelledby, <label>, the picture it holds, then title.
   const labelOf = (el) =>
     flat(el.getAttribute("aria-label")) ||
     flat((el.getAttribute("aria-labelledby") || "").split(" ").map((id) => (id && document.getElementById(id)?.textContent) || "").join(" ")) ||
     flat(Array.from(el.labels || []).map((l) => l.textContent).join(" ")) ||
+    (flat(el.innerText) ? "" : pictureOf(el)) ||
     flat(el.getAttribute("title"));
   // Custom widgets (and every Flutter chip, checkbox, tab and switch) are only a role.
   const interactive = document.querySelectorAll("a, button, input, select, textarea, [role='button'], [role='link'], [role='checkbox'], [role='radio'], [role='switch'], [role='tab'], [role='menuitem'], [role='option'], [role='combobox'], [onclick]");

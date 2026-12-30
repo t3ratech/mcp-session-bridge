@@ -202,6 +202,19 @@ describe("the standalone snapshot names a field and never repeats its password",
     assert.equal(field.inputType, "search");
   });
 
+  // Without this every logo link and icon button was reported as having no accessible name.
+  test("a link or button holding only a picture is named by the picture", async () => {
+    const holding = (...parts) => ({ querySelectorAll: () => parts.map((attrs) => ({ getAttribute: (k) => attrs[k] ?? null, textContent: attrs.svgTitle ?? "" })) });
+    const [logo, icon, bare] = await snapshot(
+      element("a", holding({ alt: "Batika" }, { alt: "Batika" })),
+      element("button", holding({ svgTitle: "Close" })),
+      element("a", holding({ alt: "" })),
+    );
+    assert.equal(logo.label, "Batika");
+    assert.equal(icon.label, "Close");
+    assert.equal(bare.label, "");
+  });
+
   test("controls that are only a role are listed: chips, checkboxes, tabs, switches", async () => {
     const { SNAPSHOT_JS } = await import(join(root, "src", "cdp.js"));
     let asked = "";
