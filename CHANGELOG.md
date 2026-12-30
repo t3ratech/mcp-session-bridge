@@ -2,6 +2,11 @@
 
 All notable changes to the bridge. Newest first.
 
+## 1.5.2 — 2026-12-31
+
+### Fixed
+- Standalone snapshot: a link or button that holds only a picture is named by the picture's alt text, not left unnamed. Released together with T3rnel Browser 1.5.2.
+
 ## 1.5.1 — 2026-12-24
 
 ### Changed
