@@ -129,8 +129,8 @@ ones run inside the user's real tabs:
 - **Full-page capture** and annotation, beyond the viewport.
 - **React inspector** — component tree, props and state on a running app.
 - **Network and console capture** for what the page actually did, exportable as HAR.
-- **Testing and debugging** — block or fake a request (`session_intercept`), set the time zone
-  and language (`session_set_locale`), read cookies and site storage, pull design tokens and
+- **Testing and debugging** — block or fake a request, set the time zone
+  and language, read cookies and site storage, pull design tokens and
   web vitals, and record the tab as it changes.
 - **Form filling** that respects each field's real constraints, and never invents
   passwords, OTPs or card numbers.

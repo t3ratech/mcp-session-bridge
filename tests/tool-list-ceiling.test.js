@@ -9,6 +9,7 @@
  * refused again.
  */
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -94,10 +95,15 @@ describe("the tool list never exceeds the 100-tool ceiling clients enforce", () 
     await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ceiling-test", version: "1" } });
   });
 
-  after(() => {
+  after(async () => {
     extension?.close();
-    proc?.kill("SIGTERM");
-    if (home) rmSync(home, { recursive: true, force: true });
+    // The server still writes under its home until it has exited.
+    if (proc && proc.exitCode === null && proc.signalCode === null) {
+      const exited = once(proc, "exit");
+      proc.kill("SIGTERM");
+      await exited;
+    }
+    if (home) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
   test("without an extension the list is exactly the tools that run without one", async () => {

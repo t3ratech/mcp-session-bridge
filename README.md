@@ -59,6 +59,25 @@ Markdown) bring the merged listing to 117, so the bridge caps what it lists at t
 `session_check_spelling`, the duplicate `session_viewport_set`, and several single-purpose
 diagnostic helpers — stay unlisted but still run when called by name.
 
+## Visual regression in CI
+
+This repository is also a GitHub Action. It screenshots your pages in headless Chrome, compares
+each one with a baseline committed to your repository, and fails the build when a page looks
+different. It needs no account and sends nothing anywhere.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: t3ratech/mcp-session-bridge/visual-regression@v1.6.0
+  with:
+    urls: |
+      home http://localhost:3000/
+      pricing http://localhost:3000/pricing
+```
+
+Run it once with `update: true` to write the baselines into `.visual-baselines/`, then commit them.
+The current screenshots and difference pictures are written to `visual-regression-results/`. The
+other inputs are listed in [visual-regression/action.yml](visual-regression/action.yml).
+
 ## Supported clients
 
 - Claude Code / Claude Cowork
