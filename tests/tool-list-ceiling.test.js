@@ -11,12 +11,13 @@
 import { spawn } from "node:child_process";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STANDALONE_TOOLS } from "../src/tools.js";
 import { connectWebSocket } from "../src/ws.js";
+import { extensionSrcRoot } from "./_t3rnel-root.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = 47963;
@@ -136,6 +137,28 @@ describe("the tool list never exceeds the 100-tool ceiling clients enforce", () 
     assert.equal(names.length, 100);
     assert.deepEqual(names.filter((n) => helpers.includes(n.replace("session_", ""))), [], "a named helper stayed listed");
     assert.equal(names.filter((n) => n.startsWith("session_fixture_")).length, 98, "a tool outside the named helpers was unlisted");
+  });
+
+  test("the current extension's tools: the named helpers go and every other tool stays listed", async () => {
+    const source = readFileSync(join(extensionSrcRoot(), "browser-tools.ts"), "utf8");
+    const gate = readFileSync(join(extensionSrcRoot(), "approval-gate.ts"), "utf8");
+    const quoted = (text) => [...text.matchAll(/"(browser_[a-z0-9_]+)"/g)].map((m) => m[1]);
+    const listStart = source.indexOf("export const BROWSER_TOOL_NAMES");
+    const registry = quoted(source.slice(listStart, source.indexOf("] as const", listStart)));
+    const gateStart = gate.indexOf("MCP_INTERNAL_ONLY = new Set");
+    const internal = new Set(quoted(gate.slice(gateStart, gate.indexOf("]", gateStart))));
+    const published = registry.filter((name) => !internal.has(name));
+    const fixture = { description: "fixture", inputSchema: { type: "object", properties: {} } };
+    await connectExtension(published.map((name) => ({ ...fixture, name })));
+    const names = (await call("tools/list")).result.tools.map((t) => t.name);
+
+    assert.equal(names.length, 100);
+    const unlisted = published.map((n) => n.replace("browser_", "session_")).filter((n) => !names.includes(n));
+    const helpers = ["viewport_set", "timetravel_export", "react_inspect", "react_highlight", "shadow_compare",
+      "visual_diff", "screenshot_history", "color_sample", "color_palette", "scroll_guard_status", "inspect_mode",
+      "inspect_status", "codegen_status", "firewall_get_policy", "debugger_status", "license_activate",
+      "record_events"].map((h) => `session_${h}`);
+    assert.deepEqual(unlisted.sort(), helpers.sort());
   });
 
   test("an extension under the ceiling (1.3.0 publishes 94) loses nothing", async () => {

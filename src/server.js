@@ -535,9 +535,10 @@ export function startMcpServer({
   /**
    * What leaves the list, in this order and only until it fits, when the merged list would exceed
    * the ceiling. Named here so that what a client cannot see is a decision, not an accident of list
-   * order: with T3rnel Browser 1.5.0 (107 tools) and the bridge's own two, exactly these nine go.
-   * `session_viewport_set` is a second spelling of `session_set_viewport`; the rest are
-   * single-purpose helpers with a listed sibling. Every one still runs when called by name.
+   * order: with T3rnel Browser 1.5.0 (107 tools) and the bridge's own two the first nine go, and
+   * with 1.6.0 (115 tools) the whole list goes. `session_viewport_set` is a second spelling of
+   * `session_set_viewport`; the rest are helpers with a listed sibling, status reads, or work a
+   * person does in the panel. Every one still runs when called by name.
    */
   const MCP_DROP_WHEN_OVER_CEILING = [
     "session_md_diff",
@@ -549,6 +550,16 @@ export function startMcpServer({
     "session_shadow_compare",
     "session_visual_diff",
     "session_screenshot_history",
+    "session_color_sample",
+    "session_color_palette",
+    "session_scroll_guard_status",
+    "session_inspect_mode",
+    "session_inspect_status",
+    "session_codegen_status",
+    "session_firewall_get_policy",
+    "session_debugger_status",
+    "session_license_activate",
+    "session_record_events",
   ];
 
   /**

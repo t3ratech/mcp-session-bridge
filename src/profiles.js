@@ -25,10 +25,10 @@ const CORE = new Set([
 
 /** First match wins; anything that matches none is `page`. */
 const RULES = [
-  ["network", /^(network|console)_/],
-  ["test", /^(record|codegen|shadow|timetravel)_/],
+  ["network", /^((network|console)_|intercept$)/],
+  ["test", /^((record|codegen|shadow|timetravel|screencast)_|web_vitals$)/],
   ["vault", /^(vault|firewall|license)_/],
-  ["design", /^(css_|inspect_|color_|screenshot_|fullpage_capture$|visual_|react_|viewport_set$|pdf$|md_)/],
+  ["design", /^(css_|inspect_|color_|screenshot_|design_tokens$|fullpage_capture$|visual_|react_|viewport_set$|pdf$|md_)/],
 ];
 
 export function toolProfile(name) {

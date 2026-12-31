@@ -118,7 +118,7 @@ The other eight refuse without the extension, so don't plan a standalone run aro
 credential vault lives in the extension, so sign in by hand once in the standalone profile
 instead and the session persists.
 
-With the free T3rnel Browser extension connected, the same server serves 109 — the merged
+With the free T3rnel Browser extension connected, the same server serves 117 — the merged
 listing is capped at 100 for clients that enforce a tool-list ceiling, so a few
 low-value diagnostic verbs stay unlisted but still run when called by name. The extra
 ones run inside the user's real tabs:
@@ -128,7 +128,10 @@ ones run inside the user's real tabs:
   give you.
 - **Full-page capture** and annotation, beyond the viewport.
 - **React inspector** — component tree, props and state on a running app.
-- **Network and console capture** for what the page actually did.
+- **Network and console capture** for what the page actually did, exportable as HAR.
+- **Testing and debugging** — block or fake a request (`session_intercept`), set the time zone
+  and language (`session_set_locale`), read cookies and site storage, pull design tokens and
+  web vitals, and record the tab as it changes.
 - **Form filling** that respects each field's real constraints, and never invents
   passwords, OTPs or card numbers.
 - **Record and replay** a UI flow, and export it as a Playwright, Puppeteer, Cypress or

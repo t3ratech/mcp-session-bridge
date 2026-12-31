@@ -2,6 +2,15 @@
 
 All notable changes to the bridge. Newest first.
 
+## 1.6.0 — 2026-12-31
+
+### Added
+- A GitHub Action for visual regression (`visual-regression/`): screenshots pages in a headless browser and fails the build when more pixels differ from the committed baselines than the threshold allows.
+
+### Changed
+- Released together with T3rnel Browser 1.6.0, which adds eight testing and debugging tools and HAR export. `intercept` is in the `network` profile, `design_tokens` in `design`, `screencast_*` and `web_vitals` in `test`.
+- With 115 extension tools the 100-tool ceiling unlists 17 named helpers (status reads, second spellings and panel work), never a new tool or a form tool. All of them still run when called by name.
+
 ## 1.5.2 — 2026-12-31
 
 ### Fixed

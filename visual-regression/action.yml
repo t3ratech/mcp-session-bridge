@@ -1,0 +1,53 @@
+name: T3rnel visual regression
+description: Screenshot your pages and fail the build when they look different from the committed baselines.
+author: T3raTech
+branding:
+  icon: eye
+  color: purple
+inputs:
+  urls:
+    description: "One page per line: `name url`, or a URL on its own."
+    required: true
+  baseline-dir:
+    description: Folder of committed baseline screenshots.
+    default: .visual-baselines
+  output-dir:
+    description: Folder for this run's screenshots and diff pictures. Upload it as an artifact to see them.
+    default: visual-regression-results
+  threshold:
+    description: Highest percentage of changed pixels that still passes.
+    default: "0.1"
+  tolerance:
+    description: How far a colour channel may move (0-255) before a pixel counts as changed.
+    default: "8"
+  width:
+    description: Viewport width in CSS pixels.
+    default: "1280"
+  height:
+    description: Viewport height in CSS pixels. The whole page is captured whatever this is.
+    default: "720"
+  wait-ms:
+    description: Extra wait after the page has loaded.
+    default: "500"
+  update:
+    description: "`true` writes new baselines instead of comparing."
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    # Inputs travel as environment variables, never pasted into the command line.
+    - shell: bash
+      run: node "$GITHUB_ACTION_PATH/run.mjs"
+      env:
+        INPUT_URLS: ${{ inputs.urls }}
+        INPUT_BASELINE_DIR: ${{ inputs.baseline-dir }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_THRESHOLD: ${{ inputs.threshold }}
+        INPUT_TOLERANCE: ${{ inputs.tolerance }}
+        INPUT_WIDTH: ${{ inputs.width }}
+        INPUT_HEIGHT: ${{ inputs.height }}
+        INPUT_WAIT_MS: ${{ inputs.wait-ms }}
+        INPUT_UPDATE: ${{ inputs.update }}
